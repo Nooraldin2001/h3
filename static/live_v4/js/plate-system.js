@@ -126,8 +126,9 @@
   }
 
   /**
-   * Build number glyphs. Digit "1" is a flat-top stem (no Oswald top-left flag)
-   * at the same font-size / weight as sibling digits.
+   * Build number glyphs.
+   * Digit "1" — flat rectangular stem (no Oswald top-left flag).
+   * Digit "0" — open rectangular zero (distinct from letter O).
    */
   function renderNumberGlyphs(el, text) {
     if (!el) return;
@@ -140,8 +141,46 @@
     el.classList.add("has-glyphs");
     Array.from(raw).forEach((ch) => {
       const span = document.createElement("span");
-      span.className = ch === "1" ? "plate-num plate-num-1" : "plate-num";
+      if (ch === "1") span.className = "plate-num plate-num-1";
+      else if (ch === "0") span.className = "plate-num plate-num-0";
+      else span.className = "plate-num";
       span.textContent = ch;
+      if (ch === "0") {
+        span.setAttribute("aria-label", "0");
+        span.dataset.glyph = "0";
+      }
+      el.appendChild(span);
+    });
+  }
+
+  /**
+   * Code glyphs: letter O is a true oval (not digit zero); Q has a clear tail.
+   */
+  function renderCodeGlyphs(el, text) {
+    if (!el) return;
+    const raw = String(text || "").toUpperCase();
+    el.textContent = "";
+    if (!raw) {
+      el.classList.remove("has-glyphs");
+      return;
+    }
+    el.classList.add("has-glyphs");
+    Array.from(raw).forEach((ch) => {
+      const span = document.createElement("span");
+      if (ch === "O") {
+        span.className = "plate-code-glyph plate-code-o";
+        span.textContent = "O";
+        span.setAttribute("aria-label", "O");
+        span.dataset.glyph = "O";
+      } else if (ch === "Q") {
+        span.className = "plate-code-glyph plate-code-q";
+        span.textContent = "O";
+        span.setAttribute("aria-label", "Q");
+        span.dataset.glyph = "Q";
+      } else {
+        span.className = "plate-code-glyph";
+        span.textContent = ch;
+      }
       el.appendChild(span);
     });
   }
@@ -211,7 +250,12 @@
 
     if (code) {
       code.hidden = phoneMode;
-      code.textContent = phoneMode ? "" : (state.code || "");
+      if (phoneMode) {
+        code.classList.remove("has-glyphs");
+        code.textContent = "";
+      } else {
+        renderCodeGlyphs(code, state.code || "");
+      }
       applyBox(code, geo.codeBox, "code");
     }
     if (number) {
@@ -260,6 +304,8 @@
     getPrimaryContentBox,
     getStampTarget,
     renderPlate,
+    renderNumberGlyphs,
+    renderCodeGlyphs,
     getPlateShellRect,
     plateLocalToStage,
     classNameFor,

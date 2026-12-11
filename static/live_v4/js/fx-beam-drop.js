@@ -160,7 +160,9 @@
     const spans = chars.map((ch, i) => {
       const span = document.createElement("span");
       const isSpace = ch === " " || ch === "\u00a0";
-      span.className = ch === "1" ? "plate-num plate-num-1" : "plate-num";
+      if (ch === "1") span.className = "plate-num plate-num-1";
+      else if (ch === "0") span.className = "plate-num plate-num-0";
+      else span.className = "plate-num";
       if (isSpace) span.classList.add("is-space");
       span.dataset.digitIndex = String(i);
       span.textContent = isSpace ? "\u00a0" : ch;
@@ -318,9 +320,12 @@
 
         const faller = document.createElement("div");
         const isOne = ch === "1" || span.classList.contains("plate-num-1");
+        const isZero = ch === "0" || span.classList.contains("plate-num-0");
         faller.className = isOne
           ? "plate-digit-fall plate-num plate-num-1"
-          : "plate-digit-fall plate-num";
+          : isZero
+            ? "plate-digit-fall plate-num plate-num-0"
+            : "plate-digit-fall plate-num";
         faller.textContent = ch === "\u00a0" ? " " : ch;
         faller.setAttribute("aria-hidden", "true");
         copyTypography(span, faller);

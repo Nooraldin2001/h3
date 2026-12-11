@@ -194,6 +194,15 @@ class LiveBroadcastSession(TimeStampedModel):
 	)
 	header_logo_visible = models.BooleanField(default=True)
 	new_style = models.JSONField(default=dict, blank=True)
+	# Secret write token for authorized V4 broadcast operator UI (not public display)
+	operator_token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+	active_queue_entry = models.ForeignKey(
+		"LiveAuctionQueueEntry",
+		null=True,
+		blank=True,
+		on_delete=models.SET_NULL,
+		related_name="+",
+	)
 
 	class Meta:
 		verbose_name = _("Live Broadcast Session")
@@ -201,6 +210,35 @@ class LiveBroadcastSession(TimeStampedModel):
 
 	def __str__(self) -> str:
 		return f"Live session for {self.user}"
+
+
+class LiveAuctionQueueEntry(TimeStampedModel):
+	"""Ordered plate queue for a V4 live auction session."""
+
+	session = models.ForeignKey(
+		LiveBroadcastSession,
+		on_delete=models.CASCADE,
+		related_name="queue_entries",
+	)
+	plate_type = models.CharField(max_length=20, choices=LiveBroadcastSession.PLATE_TYPE_CHOICES)
+	code = models.CharField(max_length=10, blank=True, default="")
+	number = models.CharField(max_length=10, blank=True, default="")
+	phone_number = models.CharField(max_length=30, blank=True, default="")
+	sort_order = models.PositiveIntegerField(default=0, db_index=True)
+	is_sold = models.BooleanField(default=False, db_index=True)
+	sold_at = models.DateTimeField(null=True, blank=True)
+
+	class Meta:
+		verbose_name = _("Live Auction Queue Entry")
+		verbose_name_plural = _("Live Auction Queue Entries")
+		ordering = ["sort_order", "id"]
+		indexes = [
+			models.Index(fields=["session", "sort_order"]),
+			models.Index(fields=["session", "is_sold"]),
+		]
+
+	def __str__(self) -> str:
+		return f"{self.plate_type} {self.code} {self.number}".strip()
 
 
 

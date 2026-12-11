@@ -21,7 +21,16 @@ import math
 from decimal import Decimal, InvalidOperation
 
 from .decorators import live_auction_enabled, superuser_required
-from .models import Plate, Emirate, PlateType, Slider, Page, SiteSettings, LiveBroadcastSession
+from .models import (
+	Plate,
+	Emirate,
+	PlateType,
+	Slider,
+	Page,
+	SiteSettings,
+	LiveBroadcastSession,
+	LiveAuctionQueueEntry,
+)
 from .forms import ContactForm, SellPlateForm
 from .new_style import (
 	apply_new_style_patch,
@@ -31,6 +40,7 @@ from .new_style import (
 	plate_identity,
 	reset_aging_clock,
 )
+from . import queue_services
 
 
 def home(request):
@@ -303,7 +313,7 @@ def _timer_display_remaining_seconds(ends_at, now=None):
 	return int(math.ceil(secs))
 
 
-def _serialize_live_session(session):
+def _serialize_live_session(session, *, include_operator_token=False, queue_page=1, queue_page_size=15):
 	new_style = normalize_new_style(session.new_style if isinstance(session.new_style, dict) else {})
 	paused_rem = new_style.get("timer_paused_remaining")
 	remaining = 0
@@ -326,7 +336,17 @@ def _serialize_live_session(session):
 		else:
 			price_str = str(session.price)
 
-	return {
+	queue = queue_services.serialize_queue(
+		session, page=queue_page, page_size=queue_page_size
+	)
+	active_sold = False
+	if session.active_queue_entry_id:
+		try:
+			active_sold = bool(session.active_queue_entry.is_sold)
+		except LiveAuctionQueueEntry.DoesNotExist:
+			active_sold = False
+
+	payload = {
 		"plate_type": session.plate_type,
 		"code": session.code,
 		"number": session.number,
@@ -354,7 +374,42 @@ def _serialize_live_session(session):
 		"header_logo_visible": session.header_logo_visible,
 		"new_style": new_style,
 		"server_now": timezone.now().isoformat(),
+		"active_queue_entry_id": session.active_queue_entry_id,
+		"active_queue_entry_sold": active_sold,
+		"queue": queue,
 	}
+	if include_operator_token:
+		payload["operator_token"] = str(session.operator_token)
+	return payload
+
+
+def _parse_operator_token(request, data=None):
+	raw = None
+	if isinstance(data, dict):
+		raw = data.get("operator_token")
+	if not raw:
+		raw = request.headers.get("X-H2-Operator-Token") or request.GET.get("op")
+	if not raw:
+		return None
+	try:
+		import uuid as _uuid
+
+		return _uuid.UUID(str(raw))
+	except (ValueError, TypeError, AttributeError):
+		return None
+
+
+def _get_session_for_write(request, data=None):
+	"""Superuser session or matching operator_token. Returns (session, error_response)."""
+	if request.user.is_authenticated and request.user.is_superuser:
+		return _get_or_create_live_session(request.user), None
+	op = _parse_operator_token(request, data)
+	if op:
+		try:
+			return LiveBroadcastSession.objects.get(operator_token=op), None
+		except LiveBroadcastSession.DoesNotExist:
+			pass
+	return None, JsonResponse({"error": "Unauthorized"}, status=403)
 
 
 def _get_session_by_display_token(token):
@@ -375,6 +430,12 @@ def _get_session_for_api(request):
 	token = request.GET.get("token") or request.POST.get("token")
 	if request.user.is_authenticated and request.user.is_superuser:
 		return _get_or_create_live_session(request.user)
+	op = _parse_operator_token(request)
+	if op:
+		try:
+			return LiveBroadcastSession.objects.get(operator_token=op)
+		except LiveBroadcastSession.DoesNotExist:
+			pass
 	return _get_session_by_display_token(token)
 
 
@@ -531,30 +592,46 @@ def live_control_v4(request):
 	session = _get_or_create_live_session(request.user)
 	token = session.display_token
 	display_url = request.build_absolute_uri(reverse("live_display_v4", kwargs={"token": token}))
+	operator_display_url = f"{display_url}?op={session.operator_token}"
 	context = {
 		"session": session,
 		"token": str(token),
 		"display_url": display_url,
-		"state_json": json.dumps(_serialize_live_session(session)),
+		"operator_display_url": operator_display_url,
+		"state_json": json.dumps(
+			_serialize_live_session(session, include_operator_token=True)
+		),
 		"state_api_url": reverse("live_state_api"),
+		"queue_api_url": reverse("live_queue_api"),
 		"static_v4_base": settings.STATIC_URL.rstrip("/") + "/live_v4/",
 	}
 	return render(request, "plates/live_control_v4.html", context)
 
 
 @live_auction_enabled
+@ensure_csrf_cookie
 def live_display_v4(request, token):
 	_v4_enabled_or_404()
 	try:
 		session = LiveBroadcastSession.objects.get(display_token=token)
 	except (LiveBroadcastSession.DoesNotExist, ValueError, TypeError):
 		raise Http404()
+	op = _parse_operator_token(request)
+	# Public OBS URL (no ?op=): always read-only — even if admin is logged in.
+	# Interactive chrome requires explicit ?op=<operator_token>.
+	can_operate = bool(op and str(op) == str(session.operator_token))
+	include_op = can_operate
 	context = {
 		"token": str(session.display_token),
-		"state_json": json.dumps(_serialize_live_session(session)),
+		"state_json": json.dumps(
+			_serialize_live_session(session, include_operator_token=include_op)
+		),
 		"state_api_url": reverse("live_state_api"),
+		"queue_api_url": reverse("live_queue_api"),
 		"static_v4_base": settings.STATIC_URL.rstrip("/") + "/live_v4/",
 		"debug": request.GET.get("debug") in {"1", "true", "yes"},
+		"can_operate": can_operate,
+		"operator_token": str(session.operator_token) if can_operate else "",
 	}
 	response = render(request, "plates/live_display_v4.html", context)
 	response["X-Robots-Tag"] = "noindex, nofollow"
@@ -568,29 +645,101 @@ def live_state_api(request):
 		session = _get_session_for_api(request)
 		if not session:
 			return JsonResponse({"error": "Unauthorized"}, status=403)
-		return JsonResponse(_serialize_live_session(session))
-
-	if not request.user.is_authenticated or not request.user.is_superuser:
-		return JsonResponse({"error": "Unauthorized"}, status=403)
+		try:
+			q_page = int(request.GET.get("queue_page") or 1)
+		except (TypeError, ValueError):
+			q_page = 1
+		try:
+			q_size = int(request.GET.get("queue_page_size") or 15)
+		except (TypeError, ValueError):
+			q_size = 15
+		include_op = bool(
+			request.user.is_authenticated
+			and request.user.is_superuser
+		) or bool(_parse_operator_token(request))
+		return JsonResponse(
+			_serialize_live_session(
+				session,
+				include_operator_token=include_op,
+				queue_page=q_page,
+				queue_page_size=q_size,
+			)
+		)
 
 	try:
 		data = json.loads(request.body.decode("utf-8") or "{}")
 	except json.JSONDecodeError:
 		return JsonResponse({"error": "Invalid JSON"}, status=400)
 
+	session_auth, err = _get_session_for_write(request, data)
+	if err:
+		return err
+
 	with transaction.atomic():
 		session = (
 			LiveBroadcastSession.objects.select_for_update()
-			.filter(user=request.user)
+			.filter(pk=session_auth.pk)
 			.first()
 		)
 		if session is None:
-			session = LiveBroadcastSession.objects.create(user=request.user)
-			session = LiveBroadcastSession.objects.select_for_update().get(pk=session.pk)
+			return JsonResponse({"error": "Unauthorized"}, status=403)
 
 		prev_identity = plate_identity(session)
 		prev_number = session.number or ""
 		prev_phone = session.phone_number or ""
+		edit_active = data.get("edit_active_queue")
+
+		# Queue navigate / select via state API (atomic with plate fields)
+		nav = data.get("queue_navigate")
+		if nav:
+			entry, nerr = queue_services.navigate(session, str(nav))
+			if nerr and not entry:
+				return JsonResponse({"error": nerr}, status=400)
+			session.refresh_from_db()
+
+		if data.get("queue_select_id"):
+			try:
+				sel_id = int(data["queue_select_id"])
+			except (TypeError, ValueError):
+				return JsonResponse({"error": "Invalid queue_select_id"}, status=400)
+			entry, serr = queue_services.select_entry(session, sel_id)
+			if serr:
+				return JsonResponse({"error": serr}, status=400)
+			session.refresh_from_db()
+
+		# In-broadcast / control edit of active lot → queue entry when present
+		if edit_active and isinstance(edit_active, dict):
+			expected_id = edit_active.get("entry_id")
+			if expected_id is not None:
+				try:
+					expected_id = int(expected_id)
+				except (TypeError, ValueError):
+					return JsonResponse({"error": "Invalid entry_id"}, status=400)
+				if session.active_queue_entry_id != expected_id:
+					return JsonResponse(
+						{"error": "Active plate changed; edit cancelled"},
+						status=409,
+					)
+			if session.active_queue_entry_id:
+				entry, uerr = queue_services.update_entry(
+					session, session.active_queue_entry_id, edit_active
+				)
+				if uerr:
+					return JsonResponse({"error": uerr}, status=400)
+			else:
+				ensured = queue_services.ensure_active_from_session_lot(session)
+				if ensured:
+					entry, uerr = queue_services.update_entry(
+						session, ensured.id, edit_active
+					)
+					if uerr:
+						return JsonResponse({"error": uerr}, status=400)
+				else:
+					entry, aerr = queue_services.add_entry(session, edit_active)
+					if aerr:
+						return JsonResponse({"error": aerr}, status=400)
+					queue_services.select_entry(session, entry.id)
+			session.refresh_from_db()
 
 		if "plate_type" in data:
 			valid = {c[0] for c in LiveBroadcastSession.PLATE_TYPE_CHOICES}
@@ -630,7 +779,14 @@ def live_state_api(request):
 				session.timer_seconds = max(1, int(data["timer_seconds"]))
 			except (TypeError, ValueError):
 				pass
-		if data.get("start_timer"):
+		# MIN button: always restart from exactly 60 seconds
+		if data.get("min_timer") or data.get("restart_min_timer"):
+			session.timer_seconds = 60
+			ns_pre = normalize_new_style(session.new_style if isinstance(session.new_style, dict) else {})
+			ns_pre["timer_paused_remaining"] = None
+			session.new_style = ns_pre
+			session.timer_ends_at = timezone.now() + timedelta(seconds=60)
+		elif data.get("start_timer"):
 			ns_pre = normalize_new_style(session.new_style if isinstance(session.new_style, dict) else {})
 			ns_pre["timer_paused_remaining"] = None
 			session.new_style = ns_pre
@@ -660,14 +816,43 @@ def live_state_api(request):
 			if session.logo:
 				session.logo.delete(save=False)
 				session.logo = None
-		if data.get("trigger_sold"):
-			session.sold_event_id = (session.sold_event_id or 0) + 1
-			session.sold_event_at = timezone.now()
-			style = data.get("sold_style") or LiveBroadcastSession.SOLD_STYLE_CONFETTI
-			allowed = {choice[0] for choice in LiveBroadcastSession.SOLD_STYLE_CHOICES}
-			session.sold_style = style if style in allowed else LiveBroadcastSession.SOLD_STYLE_CONFETTI
-			if "sold_name" in data:
-				session.sold_name = str(data["sold_name"])[:120]
+
+		# SOLD / UNSOLD — persist queue sale first; never animate on persistence failure
+		want_sold = bool(data.get("trigger_sold"))
+		want_unsold = bool(data.get("clear_sold") or data.get("cancel_sold"))
+		sale_already = False
+		if want_sold and want_unsold:
+			transaction.set_rollback(True)
+			return JsonResponse(
+				{"error": "Cannot SOLD and UNSOLD in the same request", "code": "CONFLICTING_SALE"},
+				status=400,
+			)
+		if want_sold or want_unsold:
+			entry, serr, smeta = queue_services.persist_sale_state(
+				session,
+				sold=want_sold,
+				entry_id=data.get("queue_entry_id") or data.get("entry_id"),
+			)
+			if serr:
+				transaction.set_rollback(True)
+				status = 409 if smeta.get("code") == "AMBIGUOUS_QUEUE_MATCH" else 400
+				return JsonResponse(
+					{
+						"error": serr,
+						"code": smeta.get("code") or "SALE_PERSIST_FAILED",
+					},
+					status=status,
+				)
+			sale_already = bool(smeta.get("already"))
+			session.refresh_from_db()
+			if want_sold and not sale_already:
+				session.sold_event_id = (session.sold_event_id or 0) + 1
+				session.sold_event_at = timezone.now()
+				style = data.get("sold_style") or LiveBroadcastSession.SOLD_STYLE_CONFETTI
+				allowed = {choice[0] for choice in LiveBroadcastSession.SOLD_STYLE_CHOICES}
+				session.sold_style = style if style in allowed else LiveBroadcastSession.SOLD_STYLE_CONFETTI
+				if "sold_name" in data:
+					session.sold_name = str(data["sold_name"])[:120]
 
 		ns = apply_new_style_patch(session, data)
 		identity_changed = plate_identity(session) != prev_identity
@@ -676,8 +861,23 @@ def live_state_api(request):
 			bump_event(ns, "aging_reset_event_id")
 			ensure_aging_started(ns, session, force_now=True)
 			ns["sold_imprint_active"] = False
-		if data.get("trigger_sold"):
+		if want_sold:
 			ns["sold_imprint_active"] = True
+		if want_unsold:
+			ns["sold_imprint_active"] = False
+		# Sync session lot fields onto active queue entry when lot patched without edit_active_queue
+		lot_keys = {"plate_type", "code", "number", "phone_number"}
+		if lot_keys & set(data.keys()) and not edit_active and session.active_queue_entry_id:
+			queue_services.update_entry(
+				session,
+				session.active_queue_entry_id,
+				{
+					"plate_type": session.plate_type,
+					"code": session.code,
+					"number": session.number,
+					"phone_number": session.phone_number,
+				},
+			)
 		# Genuinely new registration digits → force visible (Admin Apply only; not every poll).
 		# Explicit hide/drop/red in the same PATCH still wins.
 		reg_number_changed = "number" in data and (session.number or "") != prev_number
@@ -692,7 +892,148 @@ def live_state_api(request):
 
 		session.save()
 
-	return JsonResponse(_serialize_live_session(session))
+	include_op = bool(
+		request.user.is_authenticated and request.user.is_superuser
+	) or bool(_parse_operator_token(request, data))
+	return JsonResponse(
+		_serialize_live_session(session, include_operator_token=include_op)
+	)
+
+
+@live_auction_enabled
+@ensure_csrf_cookie
+@require_http_methods(["GET", "POST", "PATCH", "DELETE"])
+def live_queue_api(request):
+	"""Paginated queue CRUD for V4 control + authorized operators."""
+	try:
+		data = json.loads(request.body.decode("utf-8") or "{}") if request.body else {}
+	except json.JSONDecodeError:
+		return JsonResponse({"error": "Invalid JSON"}, status=400)
+
+	if request.method == "GET":
+		session = _get_session_for_api(request)
+		if not session:
+			return JsonResponse({"error": "Unauthorized"}, status=403)
+		try:
+			page = int(request.GET.get("page") or 1)
+		except (TypeError, ValueError):
+			page = 1
+		try:
+			page_size = int(request.GET.get("page_size") or 15)
+		except (TypeError, ValueError):
+			page_size = 15
+		return JsonResponse(queue_services.serialize_queue(session, page=page, page_size=page_size))
+
+	session_auth, err = _get_session_for_write(request, data)
+	if err:
+		return err
+
+	with transaction.atomic():
+		session = LiveBroadcastSession.objects.select_for_update().get(pk=session_auth.pk)
+
+		if request.method == "POST":
+			action = str(data.get("action") or "add").lower()
+			if action == "add":
+				entry, aerr = queue_services.add_entry(session, data)
+				if aerr:
+					return JsonResponse({"error": aerr}, status=400)
+				body = queue_services.serialize_queue(session)
+				body["entry"] = queue_services.serialize_entry(entry, session.active_queue_entry_id)
+				return JsonResponse(body, status=201)
+			if action == "reorder":
+				ids = data.get("ordered_ids") or data.get("ids") or []
+				rerr = queue_services.reorder_entries(session, ids)
+				if rerr:
+					return JsonResponse({"error": rerr}, status=400)
+				return JsonResponse(queue_services.serialize_queue(session))
+			if action == "select":
+				try:
+					eid = int(data.get("id") or data.get("entry_id"))
+				except (TypeError, ValueError):
+					return JsonResponse({"error": "id required"}, status=400)
+				entry, serr = queue_services.select_entry(session, eid)
+				if serr:
+					return JsonResponse({"error": serr}, status=400)
+				payload = _serialize_live_session(session, include_operator_token=True)
+				return JsonResponse(payload)
+			if action in ("navigate", "next", "prev", "previous"):
+				direction = data.get("direction") or action
+				if direction == "navigate":
+					direction = data.get("direction") or "next"
+				entry, nerr = queue_services.navigate(session, str(direction))
+				if nerr and not entry:
+					return JsonResponse({"error": nerr}, status=400)
+				return JsonResponse(
+					_serialize_live_session(session, include_operator_token=True)
+				)
+			if action in ("sold", "unsold", "set_sold"):
+				sold = action == "sold" or (
+					action == "set_sold" and bool(data.get("is_sold", True))
+				)
+				if action == "unsold":
+					sold = False
+				raw_eid = data.get("id") or data.get("entry_id")
+				try:
+					eid = int(raw_eid) if raw_eid not in (None, "") else None
+				except (TypeError, ValueError):
+					return JsonResponse({"error": "Invalid entry id", "code": "BAD_ENTRY_ID"}, status=400)
+				entry, serr, smeta = queue_services.persist_sale_state(
+					session, sold=sold, entry_id=eid
+				)
+				if serr:
+					status = 409 if smeta.get("code") == "AMBIGUOUS_QUEUE_MATCH" else 400
+					return JsonResponse(
+						{"error": serr, "code": smeta.get("code") or "SALE_PERSIST_FAILED"},
+						status=status,
+					)
+				ns = normalize_new_style(session.new_style if isinstance(session.new_style, dict) else {})
+				if session.active_queue_entry_id == entry.id:
+					if sold and not smeta.get("already"):
+						session.sold_event_id = (session.sold_event_id or 0) + 1
+						session.sold_event_at = timezone.now()
+						ns["sold_imprint_active"] = True
+					elif sold:
+						ns["sold_imprint_active"] = True
+					else:
+						ns["sold_imprint_active"] = False
+					session.new_style = ns
+					session.save(
+						update_fields=["sold_event_id", "sold_event_at", "new_style", "updated_at"]
+					)
+				return JsonResponse(
+					_serialize_live_session(session, include_operator_token=True)
+				)
+			return JsonResponse({"error": "Unknown action"}, status=400)
+
+		if request.method == "PATCH":
+			try:
+				eid = int(data.get("id") or data.get("entry_id"))
+			except (TypeError, ValueError):
+				return JsonResponse({"error": "id required"}, status=400)
+			entry, uerr = queue_services.update_entry(session, eid, data)
+			if uerr:
+				return JsonResponse({"error": uerr}, status=400)
+			return JsonResponse(
+				{
+					"entry": queue_services.serialize_entry(entry, session.active_queue_entry_id),
+					"queue": queue_services.serialize_queue(session),
+					"state": _serialize_live_session(session, include_operator_token=True),
+				}
+			)
+
+		# DELETE
+		try:
+			eid = int(
+				data.get("id")
+				or data.get("entry_id")
+				or request.GET.get("id")
+			)
+		except (TypeError, ValueError):
+			return JsonResponse({"error": "id required"}, status=400)
+		derr = queue_services.delete_entry(session, eid)
+		if derr:
+			return JsonResponse({"error": derr}, status=400)
+		return JsonResponse(queue_services.serialize_queue(session))
 
 
 @live_auction_enabled

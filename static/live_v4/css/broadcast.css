@@ -383,3 +383,260 @@ html, body {
   letter-spacing: 0.08em;
   color: transparent;
 }
+
+/* V4 operator chrome — lives on .stage-scale OUTSIDE the stage transform */
+.stage-scale {
+  position: relative;
+  /* Host for unscaled operator chrome; height set by broadcast.js */
+}
+.v4-op-chrome {
+  position: absolute;
+  inset: 0;
+  z-index: 200;
+  pointer-events: none;
+}
+.v4-op-chrome > * {
+  pointer-events: auto;
+}
+
+.v4-edge-nav {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: max(56px, 5vw);
+  z-index: 40;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  background: transparent;
+}
+.v4-edge-nav-left {
+  left: 0;
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0.28), transparent 85%);
+}
+.v4-edge-nav-right {
+  right: 0;
+  background: linear-gradient(270deg, rgba(0, 0, 0, 0.28), transparent 85%);
+}
+.v4-edge-hint {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: clamp(28px, 4vw, 48px);
+  font-weight: 700;
+  color: rgba(255, 247, 230, 0.78);
+  opacity: 0.55;
+  transition: opacity 0.2s ease, color 0.2s ease, transform 0.2s ease;
+  pointer-events: none;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+}
+.v4-edge-nav:hover .v4-edge-hint,
+.v4-edge-nav:focus-visible .v4-edge-hint,
+.v4-edge-nav.is-active .v4-edge-hint {
+  opacity: 1;
+  color: #fff7e6;
+  transform: translate(-50%, -50%) scale(1.08);
+}
+.v4-edge-nav:focus-visible {
+  outline: 2px solid rgba(255, 220, 120, 0.55);
+  outline-offset: -4px;
+}
+
+.v4-broadcast-actions {
+  position: absolute;
+  left: 50%;
+  top: 70%;
+  transform: translateX(-50%);
+  z-index: 42;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  pointer-events: auto;
+}
+.v4-act {
+  min-width: 100px;
+  min-height: 48px;
+  padding: 12px 20px;
+  border-radius: 12px;
+  border: 2px solid rgba(255, 220, 120, 0.7);
+  background: rgba(8, 12, 20, 0.88);
+  color: #fff7e6;
+  font-family: "Rajdhani", "Cairo", sans-serif;
+  font-weight: 700;
+  font-size: 20px;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  touch-action: manipulation;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45);
+}
+.v4-act:hover { background: rgba(18, 26, 40, 0.94); }
+.v4-act-min { border-color: rgba(120, 200, 255, 0.75); }
+.v4-act-sold.is-sold {
+  background: rgba(140, 30, 30, 0.9);
+  border-color: rgba(255, 120, 120, 0.75);
+}
+.v4-act-queue { font-family: "Cairo", sans-serif; letter-spacing: 0; }
+
+.v4-plate-editable {
+  cursor: pointer;
+}
+
+.v4-queue-panel {
+  position: absolute;
+  inset: 8% 8% 14%;
+  z-index: 50;
+  background: rgba(8, 12, 18, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 16px;
+  padding: 16px 18px 12px;
+  color: #f2f4f8;
+  backdrop-filter: blur(10px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  direction: rtl;
+}
+.v4-queue-panel[hidden] { display: none !important; }
+.v4-queue-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-family: "Cairo", sans-serif;
+}
+.v4-queue-meta { opacity: 0.75; font-size: 14px; margin-inline-end: auto; }
+.v4-queue-close {
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font-size: 28px;
+  line-height: 1;
+  cursor: pointer;
+  min-width: 44px;
+  min-height: 44px;
+}
+.v4-queue-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+  overflow: auto;
+  align-content: start;
+}
+.v4-queue-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  cursor: pointer;
+  text-align: center;
+  font-family: "Cairo", sans-serif;
+  min-height: 88px;
+  touch-action: manipulation;
+}
+.v4-queue-cell.is-active {
+  border-color: rgba(255, 210, 90, 0.85);
+  box-shadow: 0 0 0 1px rgba(255, 210, 90, 0.35);
+}
+.v4-queue-cell.is-sold { opacity: 0.72; }
+.v4-q-type { font-size: 11px; opacity: 0.7; text-transform: uppercase; }
+.v4-q-code, .v4-q-num { font-family: "Oswald", "Rajdhani", sans-serif; font-weight: 700; font-size: 20px; }
+.v4-q-sold {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #ff8a8a;
+}
+.v4-queue-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  font-family: "Rajdhani", sans-serif;
+}
+.v4-queue-pager button {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 22px;
+  cursor: pointer;
+}
+.v4-queue-pager button:disabled { opacity: 0.35; cursor: default; }
+
+.v4-dialog {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  background: rgba(0, 0, 0, 0.45);
+  display: grid;
+  place-items: center;
+}
+.v4-dialog[hidden] { display: none !important; }
+.v4-dialog-card {
+  width: min(420px, 90%);
+  background: #141a24;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 14px;
+  padding: 18px 18px 14px;
+  color: #f4f6fa;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-family: "Cairo", sans-serif;
+  direction: rtl;
+}
+.v4-dialog-card h3 { margin: 0 0 4px; font-size: 1.15rem; }
+.v4-dialog-card label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.9rem;
+}
+.v4-dialog-card input,
+.v4-dialog-card select {
+  min-height: 42px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  padding: 8px 10px;
+  font-size: 1rem;
+}
+.v4-dialog-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-start;
+  margin-top: 6px;
+}
+.v4-dialog-actions button {
+  min-height: 44px;
+  min-width: 96px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  cursor: pointer;
+  font-family: inherit;
+}
+.v4-dialog-actions button.primary {
+  background: #2d6cdf;
+  border-color: #2d6cdf;
+}
+.v4-dialog-error { color: #ff9b9b; margin: 0; font-size: 0.85rem; }
+
+#plate { cursor: pointer; }

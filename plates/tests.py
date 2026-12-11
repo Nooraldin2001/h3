@@ -803,7 +803,7 @@ class LiveV4IntegrationTests(TestCase):
         self.assertContains(response, "H2V4_DJANGO")
         self.assertContains(response, "H2_AUCTIONS_Studio_4K_Vector.svg")
         self.assertContains(response, "H2_AUCTIONS_Light_Studio.svg")
-        self.assertContains(response, "H2_AUCTIONS_Dubai_Studio_4K.svg")
+        self.assertContains(response, "H2_AUCTIONS_Dubai_Background_4K.svg")
         self.assertContains(response, "data-studio-dark=")
         self.assertContains(response, "data-studio-light=")
         self.assertContains(response, "data-studio-new=")
@@ -983,3 +983,368 @@ class LiveTimerReliabilityTests(TestCase):
             _timer_display_remaining_seconds(now - timedelta(seconds=1), now=now),
             0,
         )
+
+
+@override_settings(LIVE_AUCTION_ENABLED=True, LIVE_V4_ENABLED=True)
+class LiveV4QueueAndInteractiveTests(TestCase):
+    def setUp(self):
+        User = get_user_model()
+        self.user = User.objects.create_superuser(
+            username="v4-queue-admin",
+            email="v4-queue@example.com",
+            password="password",
+        )
+        self.session = LiveBroadcastSession.objects.create(
+            user=self.user,
+            plate_type="dubai",
+            code="AA",
+            number="1000",
+        )
+        self.client.force_login(self.user)
+
+    def _patch(self, data):
+        return self.client.patch(
+            reverse("live_state_api"),
+            data=json.dumps(data),
+            content_type="application/json",
+        )
+
+    def _queue(self, method="POST", data=None, **params):
+        return self.client.generic(
+            method,
+            reverse("live_queue_api"),
+            data=json.dumps(data or {}),
+            content_type="application/json",
+            QUERY_STRING="&".join(f"{k}={v}" for k, v in params.items()) if params else "",
+        )
+
+    def test_queue_crud_reorder_select(self):
+        a = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps({"action": "add", "plate_type": "dubai", "code": "A", "number": "1111"}),
+            content_type="application/json",
+        )
+        self.assertEqual(a.status_code, 201)
+        b = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps({"action": "add", "plate_type": "sharjah", "code": "B", "number": "2222"}),
+            content_type="application/json",
+        )
+        self.assertEqual(b.status_code, 201)
+        ids = [e["id"] for e in b.json()["entries"]]
+        self.assertEqual(len(ids), 2)
+        reordered = list(reversed(ids))
+        r = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps({"action": "reorder", "ordered_ids": reordered}),
+            content_type="application/json",
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual([e["id"] for e in r.json()["entries"]], reordered)
+        sel = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps({"action": "select", "id": reordered[0]}),
+            content_type="application/json",
+        )
+        self.assertEqual(sel.status_code, 200)
+        body = sel.json()
+        self.assertEqual(body["active_queue_entry_id"], reordered[0])
+        self.assertEqual(body["number"], "2222")
+        # edit
+        patch = self.client.patch(
+            reverse("live_queue_api"),
+            data=json.dumps({"id": reordered[0], "code": "Q", "number": "3333", "plate_type": "dubai"}),
+            content_type="application/json",
+        )
+        self.assertEqual(patch.status_code, 200)
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.number, "3333")
+        self.assertEqual(self.session.code, "Q")
+        # delete
+        d = self.client.delete(
+            reverse("live_queue_api"),
+            data=json.dumps({"id": reordered[1]}),
+            content_type="application/json",
+        )
+        self.assertEqual(d.status_code, 200)
+        self.assertEqual(d.json()["total"], 1)
+
+    def test_queue_pagination_15(self):
+        for i in range(16):
+            self.client.post(
+                reverse("live_queue_api"),
+                data=json.dumps(
+                    {"action": "add", "plate_type": "dubai", "code": "A", "number": str(1000 + i)}
+                ),
+                content_type="application/json",
+            )
+        page1 = self.client.get(reverse("live_queue_api"), {"page": 1, "page_size": 15})
+        self.assertEqual(page1.status_code, 200)
+        p1 = page1.json()
+        self.assertEqual(p1["total"], 16)
+        self.assertEqual(p1["pages"], 2)
+        self.assertEqual(len(p1["entries"]), 15)
+        page2 = self.client.get(reverse("live_queue_api"), {"page": 2, "page_size": 15})
+        self.assertEqual(len(page2.json()["entries"]), 1)
+
+    def test_navigate_boundaries(self):
+        ids = []
+        for n in ("1111", "2222", "3333"):
+            res = self.client.post(
+                reverse("live_queue_api"),
+                data=json.dumps({"action": "add", "plate_type": "dubai", "code": "A", "number": n}),
+                content_type="application/json",
+            )
+            ids.append(res.json()["entry"]["id"])
+        self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps({"action": "select", "id": ids[0]}),
+            content_type="application/json",
+        )
+        prev = self._patch({"queue_navigate": "prev"})
+        self.assertEqual(prev.status_code, 400)
+        nxt = self._patch({"queue_navigate": "next"})
+        self.assertEqual(nxt.status_code, 200)
+        self.assertEqual(nxt.json()["active_queue_entry_id"], ids[1])
+        self._patch({"queue_navigate": "next"})
+        last = self._patch({"queue_navigate": "next"})
+        self.assertEqual(last.status_code, 400)
+
+    def test_min_timer_restarts_60(self):
+        r = self._patch({"min_timer": True})
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertEqual(body["timer_seconds"], 60)
+        self.assertTrue(body["timer_active"])
+        self.assertEqual(body["timer_remaining_seconds"], 60)
+        again = self._patch({"min_timer": True})
+        self.assertEqual(again.json()["timer_remaining_seconds"], 60)
+
+    def test_sold_unsold_persists_on_entry(self):
+        add = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps({"action": "add", "plate_type": "dubai", "code": "O", "number": "1010"}),
+            content_type="application/json",
+        )
+        eid = add.json()["entry"]["id"]
+        self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps({"action": "select", "id": eid}),
+            content_type="application/json",
+        )
+        sold = self._patch({"trigger_sold": True, "sold_style": "fireworks"})
+        self.assertEqual(sold.status_code, 200)
+        self.assertTrue(sold.json()["new_style"]["sold_imprint_active"])
+        self.assertTrue(sold.json()["active_queue_entry_sold"])
+        from .models import LiveAuctionQueueEntry
+
+        entry = LiveAuctionQueueEntry.objects.get(pk=eid)
+        self.assertTrue(entry.is_sold)
+        self.assertIsNotNone(entry.sold_at)
+        unsold = self._patch({"cancel_sold": True})
+        self.assertEqual(unsold.status_code, 200)
+        self.assertFalse(unsold.json()["new_style"]["sold_imprint_active"])
+        entry.refresh_from_db()
+        self.assertFalse(entry.is_sold)
+        self.assertIsNone(entry.sold_at)
+        self.assertTrue(LiveAuctionQueueEntry.objects.filter(pk=eid).exists())
+
+    def test_sold_without_active_entry_creates_queue_row(self):
+        from .models import LiveAuctionQueueEntry
+
+        self.session.active_queue_entry = None
+        self.session.plate_type = "dubai"
+        self.session.code = "AA"
+        self.session.number = "7778"
+        self.session.save()
+        self.assertEqual(LiveAuctionQueueEntry.objects.filter(session=self.session).count(), 0)
+        sold = self._patch({"trigger_sold": True, "sold_style": "fireworks"})
+        self.assertEqual(sold.status_code, 200)
+        body = sold.json()
+        self.assertTrue(body["new_style"]["sold_imprint_active"])
+        self.assertIsNotNone(body["active_queue_entry_id"])
+        self.assertTrue(body["active_queue_entry_sold"])
+        entry = LiveAuctionQueueEntry.objects.get(pk=body["active_queue_entry_id"])
+        self.assertEqual(entry.code, "AA")
+        self.assertEqual(entry.number, "7778")
+        self.assertTrue(entry.is_sold)
+        self.assertIsNotNone(entry.sold_at)
+
+    def test_sold_matches_existing_unselected_entry(self):
+        from .models import LiveAuctionQueueEntry
+
+        add = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps({"action": "add", "plate_type": "dubai", "code": "BB", "number": "4242"}),
+            content_type="application/json",
+        )
+        eid = add.json()["entry"]["id"]
+        self.session.active_queue_entry = None
+        self.session.plate_type = "dubai"
+        self.session.code = "BB"
+        self.session.number = "4242"
+        self.session.save()
+        sold = self._patch({"trigger_sold": True, "sold_style": "fireworks"})
+        self.assertEqual(sold.status_code, 200)
+        self.assertEqual(sold.json()["active_queue_entry_id"], eid)
+        self.assertEqual(LiveAuctionQueueEntry.objects.filter(session=self.session).count(), 1)
+        entry = LiveAuctionQueueEntry.objects.get(pk=eid)
+        self.assertTrue(entry.is_sold)
+
+    def test_sold_ambiguous_match_rejects_without_animation(self):
+        from .models import LiveAuctionQueueEntry
+
+        for _ in range(2):
+            self.client.post(
+                reverse("live_queue_api"),
+                data=json.dumps(
+                    {"action": "add", "plate_type": "dubai", "code": "ZZ", "number": "9999"}
+                ),
+                content_type="application/json",
+            )
+        self.session.active_queue_entry = None
+        self.session.plate_type = "dubai"
+        self.session.code = "ZZ"
+        self.session.number = "9999"
+        self.session.sold_event_id = 10
+        self.session.save()
+        before = self.session.sold_event_id
+        sold = self._patch({"trigger_sold": True, "sold_style": "fireworks"})
+        self.assertEqual(sold.status_code, 409)
+        self.assertEqual(sold.json().get("code"), "AMBIGUOUS_QUEUE_MATCH")
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.sold_event_id, before)
+        self.assertFalse(
+            LiveAuctionQueueEntry.objects.filter(session=self.session, is_sold=True).exists()
+        )
+
+    def test_sold_repeated_clicks_are_idempotent(self):
+        self.session.active_queue_entry = None
+        self.session.plate_type = "dubai"
+        self.session.code = "CC"
+        self.session.number = "3030"
+        self.session.save()
+        first = self._patch({"trigger_sold": True, "sold_style": "fireworks"})
+        self.assertEqual(first.status_code, 200)
+        eid = first.json()["active_queue_entry_id"]
+        event_id = first.json()["sold_event_id"]
+        second = self._patch({"trigger_sold": True, "sold_style": "fireworks"})
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(second.json()["active_queue_entry_id"], eid)
+        self.assertEqual(second.json()["sold_event_id"], event_id)
+        self.assertTrue(second.json()["active_queue_entry_sold"])
+        from .models import LiveAuctionQueueEntry
+
+        self.assertEqual(
+            LiveAuctionQueueEntry.objects.filter(session=self.session, number="3030").count(),
+            1,
+        )
+
+    def test_unauthorized_queue_write(self):
+        self.client.logout()
+        res = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps({"action": "add", "plate_type": "dubai", "code": "A", "number": "1"}),
+            content_type="application/json",
+        )
+        self.assertEqual(res.status_code, 403)
+        patch = self.client.patch(
+            reverse("live_state_api"),
+            data=json.dumps({"min_timer": True}),
+            content_type="application/json",
+        )
+        self.assertEqual(patch.status_code, 403)
+
+    def test_operator_token_can_write(self):
+        self.client.logout()
+        op = str(self.session.operator_token)
+        res = self.client.patch(
+            reverse("live_state_api"),
+            data=json.dumps({"min_timer": True, "operator_token": op}),
+            content_type="application/json",
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertTrue(res.json()["timer_active"])
+
+    def test_public_display_readonly_no_operator_token_in_state(self):
+        self.client.logout()
+        url = reverse("live_display_v4", kwargs={"token": self.session.display_token})
+        resp = self.client.get(url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "canOperate: false")
+        self.assertNotContains(resp, str(self.session.operator_token))
+        op_url = url + f"?op={self.session.operator_token}"
+        op_resp = self.client.get(op_url)
+        self.assertContains(op_resp, "canOperate: true")
+        self.assertContains(op_resp, "interactive-controls.js")
+
+    def test_logged_in_superuser_public_url_still_readonly_without_op(self):
+        """OBS/public URL must not expose operator chrome just because admin is logged in."""
+        url = reverse("live_display_v4", kwargs={"token": self.session.display_token})
+        resp = self.client.get(url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "canOperate: false")
+        self.assertNotContains(resp, str(self.session.operator_token))
+
+    def test_edit_active_queue_conflict(self):
+        a = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps({"action": "add", "plate_type": "dubai", "code": "A", "number": "1111"}),
+            content_type="application/json",
+        ).json()["entry"]["id"]
+        b = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps({"action": "add", "plate_type": "dubai", "code": "B", "number": "2222"}),
+            content_type="application/json",
+        ).json()["entry"]["id"]
+        self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps({"action": "select", "id": a}),
+            content_type="application/json",
+        )
+        conflict = self._patch(
+            {
+                "edit_active_queue": {
+                    "entry_id": b,
+                    "plate_type": "dubai",
+                    "code": "Z",
+                    "number": "9999",
+                }
+            }
+        )
+        self.assertEqual(conflict.status_code, 409)
+
+    def test_control_panel_includes_queue_section(self):
+        resp = self.client.get(reverse("live_control_v4"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "card-auction-queue")
+        self.assertContains(resp, "btn-queue-add")
+        self.assertContains(resp, "/live/api/queue/")
+
+    def test_typography_assets_define_o_q_0_1(self):
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        css = (root / "static" / "live_v4" / "css" / "plate-system.css").read_text(encoding="utf-8")
+        js = (root / "static" / "live_v4" / "js" / "plate-system.js").read_text(encoding="utf-8")
+        self.assertIn("plate-code-o", css)
+        self.assertIn("plate-code-q", css)
+        self.assertIn("plate-num-0", css)
+        self.assertIn("plate-num-1", css)
+        self.assertIn("plate-code-o", js)
+        self.assertIn("plate-code-q", js)
+        self.assertIn("plate-num-0", js)
+        self.assertIn("plate-num-1", js)
+        self.assertIn('dataset.glyph = "O"', js)
+        self.assertIn('dataset.glyph = "Q"', js)
+        self.assertIn('dataset.glyph = "0"', js)
+
+    def test_state_persists_queue_across_get(self):
+        self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps({"action": "add", "plate_type": "dubai", "code": "O", "number": "1"}),
+            content_type="application/json",
+        )
+        got = self.client.get(reverse("live_state_api"))
+        self.assertEqual(got.status_code, 200)
+        self.assertGreaterEqual(got.json()["queue"]["total"], 1)

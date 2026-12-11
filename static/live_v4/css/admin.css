@@ -377,3 +377,45 @@ body.standalone.admin-ar {
     font-size: 1.15rem;
   }
 }
+
+/* —— Auction plate queue (control panel) —— */
+.queue-counts {
+  margin: 10px 0 8px;
+  font-size: 0.95rem;
+  opacity: 0.85;
+}
+.queue-table-wrap {
+  overflow: auto;
+  max-height: 420px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+}
+.queue-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.queue-table th,
+.queue-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: right;
+  white-space: nowrap;
+}
+.queue-table tr.is-active {
+  background: rgba(255, 200, 80, 0.12);
+}
+.queue-table tr.is-sold td {
+  opacity: 0.75;
+}
+.queue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.queue-actions button {
+  min-height: 34px;
+  padding: 4px 10px;
+  font-size: 0.8rem;
+  flex: 0 0 auto;
+}

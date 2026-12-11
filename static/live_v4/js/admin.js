@@ -667,6 +667,11 @@
     });
 
     document.getElementById("btn-reload")?.addEventListener("click", () => {
+      const opUrl = window.H2V4_DJANGO?.operatorDisplayUrl;
+      if (opUrl) {
+        window.open(opUrl, "h2v4_broadcast");
+        return;
+      }
       if (mode === "django") {
         const url = window.H2V4_DJANGO?.displayUrl;
         if (url) window.open(url, "h2v4_broadcast");
@@ -744,6 +749,142 @@
     });
   }
 
+  function csrfToken() {
+    const m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+
+  function paintQueue(queue) {
+    if (!queue) return;
+    const counts = document.getElementById("queue-counts");
+    const tbody = document.getElementById("queue-tbody");
+    if (counts) {
+      counts.textContent = `متاح: ${queue.available_count ?? 0} · مباع: ${queue.sold_count ?? 0} · الإجمالي: ${queue.total ?? 0}`;
+    }
+    if (!tbody) return;
+    const entries = queue.entries || [];
+    // Control panel shows full queue via page_size up to 50 from state; if truncated, refetch
+    tbody.innerHTML = entries
+      .map((e, idx) => {
+        const status = e.is_sold ? "مباع" : "متاح";
+        const active = e.is_active ? " ★" : "";
+        return `<tr data-id="${e.id}" class="${e.is_active ? "is-active" : ""} ${e.is_sold ? "is-sold" : ""}">
+          <td>${(e.sort_order ?? idx) + 1}${active}</td>
+          <td>${e.plate_type}</td>
+          <td dir="ltr">${e.code || "—"}</td>
+          <td dir="ltr">${e.number || e.phone_number || "—"}</td>
+          <td>${status}</td>
+          <td class="queue-actions">
+            <button type="button" data-q-act="select" data-id="${e.id}">عرض</button>
+            <button type="button" data-q-act="up" data-id="${e.id}">↑</button>
+            <button type="button" data-q-act="down" data-id="${e.id}">↓</button>
+            <button type="button" data-q-act="edit" data-id="${e.id}">تعديل</button>
+            <button type="button" data-q-act="sold" data-id="${e.id}">${e.is_sold ? "إلغاء البيع" : "بيع"}</button>
+            <button type="button" data-q-act="del" data-id="${e.id}" class="danger">حذف</button>
+          </td>
+        </tr>`;
+      })
+      .join("");
+  }
+
+  async function refreshQueueFull() {
+    if (mode !== "django") return;
+    const cfg = window.H2V4_DJANGO || {};
+    const url = `${cfg.queueUrl || "/live/api/queue/"}?page=1&page_size=50`;
+    try {
+      const res = await fetch(url, {
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      paintQueue(data);
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  async function queueAction(payload, method) {
+    const bridge = window.H2V4DjangoBridge;
+    if (bridge?.sendQueue) return bridge.sendQueue(method || "POST", payload);
+    throw new Error("Queue API unavailable");
+  }
+
+  function bindQueue() {
+    if (mode !== "django") return;
+    document.getElementById("btn-queue-add")?.addEventListener("click", async () => {
+      const plate_type = document.getElementById("queue-plate-type")?.value || "dubai";
+      const code = document.getElementById("queue-code")?.value || "";
+      const number = document.getElementById("queue-number")?.value || "";
+      try {
+        await queueAction({ action: "add", plate_type, code, number });
+        document.getElementById("queue-code").value = "";
+        document.getElementById("queue-number").value = "";
+        await refreshQueueFull();
+        setStatus("تمت إضافة لوحة للطابور");
+      } catch (e) {
+        setStatus(`خطأ الطابور: ${e.message || e}`);
+      }
+    });
+
+    document.getElementById("queue-tbody")?.addEventListener("click", async (ev) => {
+      const btn = ev.target.closest("button[data-q-act]");
+      if (!btn) return;
+      const id = Number(btn.dataset.id);
+      const act = btn.dataset.qAct;
+      try {
+        if (act === "select") {
+          await queueAction({ action: "select", id });
+          setStatus(`تم اختيار اللوحة #${id}`);
+        } else if (act === "del") {
+          if (!window.confirm("حذف هذه اللوحة من الطابور؟")) return;
+          await queueAction({ id }, "DELETE");
+          await refreshQueueFull();
+          setStatus("تم الحذف من الطابور");
+        } else if (act === "sold") {
+          const row = btn.closest("tr");
+          const isSold = row?.classList.contains("is-sold");
+          await queueAction({
+            action: isSold ? "unsold" : "sold",
+            id,
+          });
+          await refreshQueueFull();
+        } else if (act === "edit") {
+          const row = btn.closest("tr");
+          const cells = row?.querySelectorAll("td");
+          const curType = cells?.[1]?.textContent?.trim() || "dubai";
+          const curCode = cells?.[2]?.textContent?.trim() || "";
+          const curNum = cells?.[3]?.textContent?.trim() || "";
+          const plate_type = window.prompt("نوع اللوحة", curType) || curType;
+          const code = window.prompt("الرمز", curCode === "—" ? "" : curCode);
+          if (code == null) return;
+          const number = window.prompt("الرقم", curNum === "—" ? "" : curNum);
+          if (number == null) return;
+          await queueAction({ id, plate_type, code, number }, "PATCH");
+          await refreshQueueFull();
+          setStatus("تم تعديل اللوحة");
+        } else if (act === "up" || act === "down") {
+          const rows = [...document.querySelectorAll("#queue-tbody tr")];
+          const ids = rows.map((r) => Number(r.dataset.id));
+          const idx = ids.indexOf(id);
+          if (idx < 0) return;
+          const swap = act === "up" ? idx - 1 : idx + 1;
+          if (swap < 0 || swap >= ids.length) return;
+          const tmp = ids[idx];
+          ids[idx] = ids[swap];
+          ids[swap] = tmp;
+          await queueAction({ action: "reorder", ordered_ids: ids });
+          await refreshQueueFull();
+        }
+      } catch (e) {
+        setStatus(`خطأ الطابور: ${e.message || e}`);
+      }
+    });
+
+    refreshQueueFull();
+  }
+
   if (mode === "django") {
     window.addEventListener("h2v4:django-state", (ev) => {
       const s = ev.detail;
@@ -759,10 +900,12 @@
         elapsed_seconds: (s.new_style?.aging?.elapsed_ms || 0) / 1000,
         total_duration_seconds: s.new_style?.aging?.total_duration_seconds || 60,
       });
+      if (s.queue) paintQueue(s.queue);
     });
   }
 
   bind();
+  bindQueue();
 
   if (mode === "django") {
     ping();

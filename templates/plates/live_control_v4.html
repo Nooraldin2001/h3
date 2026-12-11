@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;600;700;800&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="{% static 'live_v4/css/admin.css' %}?v=20261112studio3" />
+  <link rel="stylesheet" href="{% static 'live_v4/css/admin.css' %}?v=20261115queue1" />
 </head>
 <body class="standalone admin-ar" data-mode="django">
   <header class="topbar">
@@ -18,7 +18,8 @@
       <p class="topbar-sub">البث المباشر V4 · مزامنة عبر <code>/live/api/state/</code></p>
     </div>
     <div class="meta">
-      <a class="top-link" href="{{ display_url }}" target="h2v4_broadcast" rel="noopener">فتح شاشة البث</a>
+      <a class="top-link" href="{{ operator_display_url }}" target="h2v4_broadcast" rel="noopener">فتح شاشة البث (تحكم)</a>
+      <a class="top-link muted" href="{{ display_url }}" target="h2v4_broadcast_obs" rel="noopener">رابط OBS</a>
       <a class="top-link muted" href="{% url 'live_control' %}" rel="noopener">مركز البث</a>
     </div>
   </header>
@@ -61,6 +62,53 @@
       </div>
       <div class="btns">
         <button type="button" class="primary" id="btn-apply-lot">تطبيق بيانات اللوحة</button>
+      </div>
+    </section>
+
+    <!-- SECTION 1b — طابور لوحات المزاد -->
+    <section class="card card-wide" id="card-auction-queue">
+      <h2>طابور لوحات المزاد</h2>
+      <p class="note">إضافة وترتيب واختيار اللوحات للبث. الحالة تُحفظ في قاعدة البيانات وتظهر فوراً على الشاشة المتصلة.</p>
+      <div class="row triple" id="queue-add-row">
+        <label>الإمارة
+          <select id="queue-plate-type">
+            <option value="dubai">دبي</option>
+            <option value="dubai_yellow">دبي كلاسيك</option>
+            <option value="abudhabi">أبوظبي</option>
+            <option value="sharjah">الشارقة</option>
+            <option value="ajman">عجمان</option>
+            <option value="rasalkhimma">رأس الخيمة</option>
+            <option value="ummalquain">أم القيوين</option>
+            <option value="fujairah">الفجيرة</option>
+            <option value="du">du</option>
+            <option value="etisalat">Etisalat</option>
+          </select>
+        </label>
+        <label>الرمز
+          <input id="queue-code" type="text" maxlength="10" dir="ltr" placeholder="AA" />
+        </label>
+        <label>الرقم
+          <input id="queue-number" type="text" maxlength="10" dir="ltr" placeholder="7777" />
+        </label>
+      </div>
+      <div class="btns">
+        <button type="button" class="primary" id="btn-queue-add">إضافة للطابور</button>
+      </div>
+      <p class="queue-counts" id="queue-counts">متاح: 0 · مباع: 0 · الإجمالي: 0</p>
+      <div class="queue-table-wrap">
+        <table class="queue-table" id="queue-table" dir="rtl">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>النوع</th>
+              <th>الرمز</th>
+              <th>الرقم</th>
+              <th>الحالة</th>
+              <th>إجراءات</th>
+            </tr>
+          </thead>
+          <tbody id="queue-tbody"></tbody>
+        </table>
       </div>
     </section>
 
@@ -276,8 +324,12 @@
       </div>
       <p class="status" id="status">جارٍ الاتصال بواجهة حالة Django…</p>
       <p class="note">
-        رابط OBS Browser Source:
+        رابط OBS (للعرض فقط — بدون أزرار التحكم):
         <code dir="ltr">{{ display_url }}</code>
+      </p>
+      <p class="note">
+        شاشة التحكم التفاعلي (MIN / SOLD / الطابور):
+        <code dir="ltr">{{ operator_display_url }}</code>
       </p>
     </section>
   </main>
@@ -287,12 +339,15 @@
       mode: "control",
       token: "{{ token }}",
       stateUrl: "{{ state_api_url }}",
+      queueUrl: "{{ queue_api_url }}",
       displayUrl: "{{ display_url }}",
+      operatorDisplayUrl: "{{ operator_display_url }}",
       initialState: {{ state_json|safe }},
-      pollMs: 1000
+      pollMs: 1000,
+      operatorToken: "{{ session.operator_token }}"
     };
   </script>
-  <script src="{% static 'live_v4/js/django-bridge.js' %}?v=20261114timer2"></script>
-  <script src="{% static 'live_v4/js/admin.js' %}?v=20261114timer2"></script>
+  <script src="{% static 'live_v4/js/django-bridge.js' %}?v=20261115queue1"></script>
+  <script src="{% static 'live_v4/js/admin.js' %}?v=20261115queue1"></script>
 </body>
 </html>

@@ -105,6 +105,9 @@
       sold_event_id: server.sold_event_id || 0,
       sold_style: server.sold_style || "fireworks",
       sold_name: server.sold_name || "",
+      active_queue_entry_id: server.active_queue_entry_id || null,
+      active_queue_entry_sold: !!server.active_queue_entry_sold,
+      queue: server.queue || null,
       live_text_line1: useLive ? live.live_text_line1 : stNow.live_text_line1 || "",
       live_text_line2: useLive ? live.live_text_line2 : stNow.live_text_line2 || "",
       new_style: {
@@ -167,14 +170,33 @@
 
   }
 
+  function authHeaders(extra) {
+    const h = Object.assign({ Accept: "application/json" }, extra || {});
+    if (cfg.operatorToken) h["X-H2-Operator-Token"] = cfg.operatorToken;
+    return h;
+  }
+
+  function withOperator(payload) {
+    const body = Object.assign({}, payload || {});
+    if (cfg.operatorToken && !body.operator_token) {
+      body.operator_token = cfg.operatorToken;
+    }
+    return body;
+  }
+
+  function useCredentials() {
+    return MODE === "control" || !!cfg.canOperate || !!cfg.operatorToken;
+  }
+
   async function fetchState() {
-    const url =
-      MODE === "display" && cfg.token
-        ? `${cfg.stateUrl}?token=${encodeURIComponent(cfg.token)}`
-        : cfg.stateUrl;
+    let url = cfg.stateUrl;
+    const qs = [];
+    if (MODE === "display" && cfg.token) qs.push(`token=${encodeURIComponent(cfg.token)}`);
+    if (cfg.operatorToken && MODE === "display") qs.push(`op=${encodeURIComponent(cfg.operatorToken)}`);
+    if (qs.length) url += (url.includes("?") ? "&" : "?") + qs.join("&");
     const res = await fetch(url, {
-      credentials: MODE === "control" ? "same-origin" : "omit",
-      headers: { Accept: "application/json" },
+      credentials: useCredentials() ? "same-origin" : "omit",
+      headers: authHeaders(),
       cache: "no-store",
     });
     if (!res.ok) throw new Error(`state ${res.status}`);
@@ -189,12 +211,11 @@
       const res = await fetch(cfg.stateUrl, {
         method: "PATCH",
         credentials: "same-origin",
-        headers: {
+        headers: authHeaders({
           "Content-Type": "application/json",
-          Accept: "application/json",
           "X-CSRFToken": csrfToken(),
-        },
-        body: JSON.stringify(payload || {}),
+        }),
+        body: JSON.stringify(withOperator(payload)),
       });
       if (!res.ok) {
         const err = await res.text();
@@ -276,8 +297,43 @@
     window.setInterval(pollOnce, POLL_MS);
   }
 
+  async function sendQueue(method, payload) {
+    const url = cfg.queueUrl || "/live/api/queue/";
+    const res = await fetch(url, {
+      method: method || "POST",
+      credentials: "same-origin",
+      headers: authHeaders({
+        "Content-Type": "application/json",
+        "X-CSRFToken": csrfToken(),
+      }),
+      body: JSON.stringify(withOperator(payload)),
+    });
+    if (!res.ok) {
+      const err = await res.text();
+      throw new Error(err || `queue ${res.status}`);
+    }
+    const state = await res.json();
+    // select/navigate/sold return full state; CRUD returns queue envelope
+    if (state.plate_type != null) {
+      applyServerState(state);
+      lastJson = JSON.stringify(state);
+      notifyStateApplied(state);
+      publishPush(state);
+    } else if (state.state) {
+      applyServerState(state.state);
+      lastJson = JSON.stringify(state.state);
+      notifyStateApplied(state.state);
+      publishPush(state.state);
+    } else {
+      notifyStateApplied({ queue: state });
+      publishPush({ ...(cfg.initialState || {}), queue: state });
+    }
+    return state;
+  }
+
   global.H2V4DjangoBridge = {
     sendPatch,
+    sendQueue,
     fetchState,
     pollOnce,
     MODE,

@@ -150,6 +150,16 @@
   not the full em box (oversized) and not the prior undersized 0.60em stem.
   Slot stays 1em so flex baseline/gap with other digits is unchanged.
 */
+/* Digit 0 — slightly narrower open oval; distinct from letter O on codes */
+.plate-num-0 {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-stretch: condensed;
+  transform: scaleX(0.88);
+  letter-spacing: 0;
+}
+
 .plate-num-1 {
   width: 0.46em;
   height: 1em;
@@ -200,6 +210,58 @@
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+}
+
+.plate-code.has-glyphs {
+  letter-spacing: 0;
+  gap: 0.04em;
+}
+
+.plate-code-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  line-height: 1;
+  position: relative;
+  font-size: 1em;
+  font-weight: inherit;
+}
+
+/*
+  Letter O — rounder oval (wider than digit 0), clearly alphabetic.
+*/
+.plate-code-o {
+  transform: scaleX(1.08) scaleY(1.02);
+  font-family: "Arial Black", "Helvetica Neue", Arial, sans-serif;
+  font-weight: 900;
+}
+
+/*
+  Letter Q — oval body (same as O) + diagonal tail via ::after.
+*/
+.plate-code-q {
+  transform: scaleX(1.08) scaleY(1.02);
+  font-family: "Arial Black", "Helvetica Neue", Arial, sans-serif;
+  font-weight: 900;
+}
+
+.plate-code-q::after {
+  content: "";
+  position: absolute;
+  right: 0.02em;
+  bottom: 0.02em;
+  width: 0.34em;
+  height: 0.11em;
+  background: currentColor;
+  transform: rotate(38deg);
+  transform-origin: right center;
+  border-radius: 0.02em;
+  pointer-events: none;
+}
+
+.plate-type-abudhabi .plate-code-q::after {
+  background: #fff;
 }
 
 .plate-phone {

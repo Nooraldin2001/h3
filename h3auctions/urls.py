@@ -27,6 +27,7 @@ urlpatterns = [
 	path("live/display-tiktok/<uuid:token>/", plate_views.live_display_tiktok, name="live_display_tiktok"),
 	path("live/display-v4/<uuid:token>/", plate_views.live_display_v4, name="live_display_v4"),
 	path("live/api/state/", plate_views.live_state_api, name="live_state_api"),
+	path("live/api/queue/", plate_views.live_queue_api, name="live_queue_api"),
 	path("live/api/logo/", plate_views.live_logo_upload, name="live_logo_upload"),
 ]
 
