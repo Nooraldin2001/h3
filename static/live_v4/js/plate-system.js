@@ -294,6 +294,72 @@
     };
   }
 
+  /**
+   * Build a miniature plate DOM for LIST queue cards (reuses art + glyph rules).
+   * @param {object} state { plate_type, code, number, phone_number }
+   * @param {object} [opts] { widthPx }
+   */
+  function buildMiniPlate(state, opts) {
+    const type = PLATE_IMAGES[state?.plate_type] ? state.plate_type : "dubai";
+    const widthPx = Math.max(96, Number(opts?.widthPx) || 152);
+    const aspect = PLATE_ASPECT[type] || 4.729;
+    const scale = widthPx / 760;
+
+    const root = document.createElement("div");
+    root.className = "v4-mini-plate";
+    root.style.width = `${widthPx}px`;
+    root.style.aspectRatio = `${aspect} / 1`;
+
+    const shell = document.createElement("div");
+    shell.className = `plate-shell plate-type-${classNameFor(type)} v4-mini-shell`;
+
+    const art = document.createElement("img");
+    art.className = "plate-art";
+    art.src = PLATE_IMAGES[type];
+    art.alt = "";
+    art.draggable = false;
+    shell.appendChild(art);
+
+    const geo = getGeometry(type);
+    const phoneMode = isPhone(type);
+
+    function placeOverlay(el, box, kind) {
+      if (!el || !box) return;
+      el.style.top = `${box.top}%`;
+      el.style.left = `${box.left}%`;
+      el.style.width = `${box.width}%`;
+      el.style.height = `${box.height}%`;
+      if (box.font) {
+        const px = Math.max(8, Math.round(box.font * scale));
+        el.style.fontSize = `${px}px`;
+        fitOverlayFont(el, px, kind || "number");
+      }
+    }
+
+    if (!phoneMode) {
+      const code = document.createElement("div");
+      code.className = "plate-overlay plate-code";
+      renderCodeGlyphs(code, state.code || "");
+      placeOverlay(code, geo.codeBox, "code");
+      shell.appendChild(code);
+
+      const number = document.createElement("div");
+      number.className = "plate-overlay plate-number";
+      renderNumberGlyphs(number, state.number || "");
+      placeOverlay(number, geo.numberBox, "number");
+      shell.appendChild(number);
+    } else {
+      const phone = document.createElement("div");
+      phone.className = "plate-overlay plate-phone";
+      phone.textContent = state.phone_number || state.number || "";
+      placeOverlay(phone, geo.phoneBox, "phone");
+      shell.appendChild(phone);
+    }
+
+    root.appendChild(shell);
+    return root;
+  }
+
   global.H2PlateSystem = {
     PLATE_IMAGES,
     PLATE_ASPECT,
@@ -306,6 +372,7 @@
     renderPlate,
     renderNumberGlyphs,
     renderCodeGlyphs,
+    buildMiniPlate,
     getPlateShellRect,
     plateLocalToStage,
     classNameFor,

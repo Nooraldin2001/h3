@@ -1,6 +1,6 @@
 /**
  * H2 Live V4 — operator interactive controls on broadcast
- * (edge nav, MIN/SOLD, queue overlay, plate editor).
+ * (plate-adjacent nav, MIN/SOLD, LIST mini-plates, plate editor).
  * Only boots when H2V4_DJANGO.canOperate is true.
  */
 (function (global) {
@@ -9,6 +9,8 @@
 
   const NAV_COOLDOWN_MS = 450;
   const ACTION_COOLDOWN_MS = 600;
+  const NAV_GAP_PX = 10;
+  const NAV_WIDTH_PX = 52;
   let navLockUntil = 0;
   let actionLockUntil = 0;
   let dialogOpen = false;
@@ -62,7 +64,7 @@
   function isInteractiveTarget(t) {
     if (!t || !t.closest) return false;
     return !!t.closest(
-      "button, a, input, select, textarea, [role='dialog'], .v4-dialog, .v4-queue-panel, .v4-broadcast-actions"
+      "button, a, input, select, textarea, [role='dialog'], .v4-dialog, .v4-queue-panel, .v4-broadcast-actions, .v4-plate-nav"
     );
   }
 
@@ -82,13 +84,13 @@
     return Date.now() >= actionLockUntil;
   }
 
-  /** In LTR: left=prev, right=next. RTL stage still uses physical edges consistently. */
-  async function navigate(direction) {
+  async function navigate(direction, zoneEl) {
     if (!canNav()) return;
     lockNav();
-    const zones = document.querySelectorAll(".v4-edge-nav");
-    zones.forEach((z) => z.classList.add("is-active"));
-    window.setTimeout(() => zones.forEach((z) => z.classList.remove("is-active")), 280);
+    if (zoneEl) {
+      zoneEl.classList.add("is-active");
+      window.setTimeout(() => zoneEl.classList.remove("is-active"), 280);
+    }
     try {
       await patch({ queue_navigate: direction });
     } catch (e) {
@@ -97,22 +99,82 @@
   }
 
   /**
-   * Mount operator UI on .stage-scale (OUTSIDE #stage-scaler transform).
-   * Controls inside the 1920×1080 stage were scaled to ~15px and looked "missing".
+   * Position MIN/SOLD/LIST under the plate and prev/next beside it.
+   * All coords are relative to .stage-scale (outside stage transform).
    */
-  function placeActionsUnderPlate(host, actions) {
-    if (!host || !actions) return;
+  function placeChromeAroundPlate(host, actions, leftNav, rightNav) {
+    if (!host) return;
     const plate = document.getElementById("plate");
     if (!plate) return;
     const pr = plate.getBoundingClientRect();
     const hr = host.getBoundingClientRect();
     if (pr.width < 8 || pr.height < 8) return;
-    const left = pr.left + pr.width / 2 - hr.left;
-    const top = pr.bottom - hr.top + 10;
-    actions.style.left = `${Math.round(left)}px`;
-    actions.style.top = `${Math.round(top)}px`;
-    actions.style.bottom = "auto";
-    actions.style.transform = "translateX(-50%)";
+
+    const plateLeft = pr.left - hr.left;
+    const plateTop = pr.top - hr.top;
+    const plateMidY = plateTop + pr.height / 2;
+    const plateCenterX = plateLeft + pr.width / 2;
+
+    if (actions) {
+      actions.style.left = `${Math.round(plateCenterX)}px`;
+      actions.style.top = `${Math.round(plateTop + pr.height + 10)}px`;
+      actions.style.bottom = "auto";
+      actions.style.transform = "translateX(-50%)";
+    }
+
+    const navH = Math.max(56, Math.min(pr.height, Math.round(pr.height * 0.72)));
+    const navTop = Math.round(plateMidY - navH / 2);
+
+    if (leftNav) {
+      leftNav.style.width = `${NAV_WIDTH_PX}px`;
+      leftNav.style.height = `${navH}px`;
+      leftNav.style.top = `${navTop}px`;
+      leftNav.style.left = `${Math.round(plateLeft - NAV_GAP_PX - NAV_WIDTH_PX)}px`;
+      leftNav.style.right = "auto";
+      leftNav.style.bottom = "auto";
+    }
+    if (rightNav) {
+      rightNav.style.width = `${NAV_WIDTH_PX}px`;
+      rightNav.style.height = `${navH}px`;
+      rightNav.style.top = `${navTop}px`;
+      rightNav.style.left = `${Math.round(plateLeft + pr.width + NAV_GAP_PX)}px`;
+      rightNav.style.right = "auto";
+      rightNav.style.bottom = "auto";
+    }
+  }
+
+  function bindNavReveal(btn) {
+    if (!btn) return;
+    let hideTimer = null;
+    const show = () => {
+      if (hideTimer) {
+        window.clearTimeout(hideTimer);
+        hideTimer = null;
+      }
+      btn.classList.add("is-hot");
+    };
+    const scheduleHide = () => {
+      if (hideTimer) window.clearTimeout(hideTimer);
+      hideTimer = window.setTimeout(() => {
+        btn.classList.remove("is-hot");
+        hideTimer = null;
+      }, 160);
+    };
+    btn.addEventListener("pointerenter", show);
+    btn.addEventListener("pointerleave", scheduleHide);
+    btn.addEventListener("focus", show);
+    btn.addEventListener("blur", scheduleHide);
+    btn.addEventListener(
+      "pointerdown",
+      (ev) => {
+        // Touch / pen: flash visible feedback without relying on hover
+        if (ev.pointerType === "touch" || ev.pointerType === "pen") {
+          show();
+          window.setTimeout(scheduleHide, 420);
+        }
+      },
+      { passive: true }
+    );
   }
 
   function mountChrome() {
@@ -125,33 +187,35 @@
 
     const left = document.createElement("button");
     left.type = "button";
-    left.className = "v4-edge-nav v4-edge-nav-left";
+    left.className = "v4-plate-nav v4-plate-nav-prev";
     left.setAttribute("aria-label", "Previous plate");
-    left.innerHTML = '<span class="v4-edge-hint" aria-hidden="true">‹</span>';
+    left.innerHTML = '<span class="v4-plate-nav-hint" aria-hidden="true">‹</span>';
 
     const right = document.createElement("button");
     right.type = "button";
-    right.className = "v4-edge-nav v4-edge-nav-right";
+    right.className = "v4-plate-nav v4-plate-nav-next";
     right.setAttribute("aria-label", "Next plate");
-    right.innerHTML = '<span class="v4-edge-hint" aria-hidden="true">›</span>';
+    right.innerHTML = '<span class="v4-plate-nav-hint" aria-hidden="true">›</span>';
 
     left.addEventListener("click", (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
-      navigate("prev");
+      navigate("prev", left);
     });
     right.addEventListener("click", (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
-      navigate("next");
+      navigate("next", right);
     });
+    bindNavReveal(left);
+    bindNavReveal(right);
 
     const actions = document.createElement("div");
     actions.className = "v4-broadcast-actions";
     actions.innerHTML = `
       <button type="button" class="v4-act v4-act-min" id="v4-btn-min" aria-label="Start one minute timer">MIN</button>
       <button type="button" class="v4-act v4-act-sold" id="v4-btn-sold" aria-label="Toggle sold">SOLD</button>
-      <button type="button" class="v4-act v4-act-queue" id="v4-btn-queue" aria-label="Auction plate list" aria-expanded="false">قائمة</button>
+      <button type="button" class="v4-act v4-act-queue" id="v4-btn-queue" aria-label="Auction plate list" aria-expanded="false">LIST</button>
     `;
 
     const queuePanel = document.createElement("div");
@@ -221,10 +285,10 @@
     chrome.appendChild(dialog);
     host.appendChild(chrome);
 
-    const reposition = () => placeActionsUnderPlate(host, actions);
+    const reposition = () => placeChromeAroundPlate(host, actions, left, right);
     reposition();
     window.addEventListener("resize", reposition);
-    // Stage scale settles after first layout ticks
+    window.addEventListener("orientationchange", () => window.setTimeout(reposition, 80));
     window.setTimeout(reposition, 120);
     window.setTimeout(reposition, 400);
     global.addEventListener("h2v4:django-state", () => {
@@ -252,7 +316,6 @@
         const next = sold
           ? await patch({ cancel_sold: true, clear_sold: true })
           : await patch({ trigger_sold: true, sold_style: "fireworks" });
-        // Button label follows authoritative server state only (no optimistic flip)
         syncSoldButton(next || global.H2V4State?.getState?.());
       } catch (e) {
         console.warn("[H2V4 interactive] sold", e);
@@ -268,7 +331,6 @@
         } catch (err) {
           /* ignore */
         }
-        // Re-sync from last known state — never leave a misleading SOLD label
         syncSoldButton(global.H2V4State?.getState?.() || cfg.initialState);
       }
     });
@@ -338,6 +400,65 @@
     if (show) renderQueuePage();
   }
 
+  function buildQueueCell(entry) {
+    const cell = document.createElement("button");
+    cell.type = "button";
+    cell.className =
+      "v4-queue-cell" + (entry.is_active ? " is-active" : "") + (entry.is_sold ? " is-sold" : "");
+    cell.setAttribute("aria-label", `${entry.plate_type} ${entry.code || ""} ${entry.number || entry.phone_number || ""}`.trim());
+
+    const badges = document.createElement("div");
+    badges.className = "v4-queue-badges";
+    if (entry.is_active) {
+      const active = document.createElement("span");
+      active.className = "v4-q-active";
+      active.textContent = "ACTIVE";
+      badges.appendChild(active);
+    }
+    if (entry.is_sold) {
+      const sold = document.createElement("span");
+      sold.className = "v4-q-sold";
+      sold.textContent = "SOLD";
+      badges.appendChild(sold);
+    }
+    cell.appendChild(badges);
+
+    const ps = global.H2PlateSystem;
+    if (ps?.buildMiniPlate) {
+      const mini = ps.buildMiniPlate(
+        {
+          plate_type: entry.plate_type,
+          code: entry.code,
+          number: entry.number,
+          phone_number: entry.phone_number,
+        },
+        { widthPx: 152 }
+      );
+      cell.appendChild(mini);
+    } else {
+      const fallback = document.createElement("div");
+      fallback.className = "v4-queue-fallback";
+      fallback.innerHTML = `
+        <span class="v4-q-type">${entry.plate_type}</span>
+        <span class="v4-q-code" dir="ltr">${entry.code || "—"}</span>
+        <span class="v4-q-num" dir="ltr">${entry.number || entry.phone_number || "—"}</span>
+      `;
+      cell.appendChild(fallback);
+    }
+
+    cell.addEventListener("click", async () => {
+      if (!canAction()) return;
+      lockAction();
+      try {
+        await patch({ queue_select_id: entry.id });
+        toggleQueue(false);
+      } catch (err) {
+        console.warn(err);
+      }
+    });
+    return cell;
+  }
+
   async function renderQueuePage() {
     const grid = document.getElementById("v4-queue-grid");
     const meta = document.getElementById("v4-queue-meta");
@@ -354,26 +475,7 @@
       document.getElementById("v4-queue-next").disabled = queuePage >= pages;
       grid.innerHTML = "";
       (data.entries || []).forEach((e) => {
-        const cell = document.createElement("button");
-        cell.type = "button";
-        cell.className = "v4-queue-cell" + (e.is_active ? " is-active" : "") + (e.is_sold ? " is-sold" : "");
-        cell.innerHTML = `
-          <span class="v4-q-type">${e.plate_type}</span>
-          <span class="v4-q-code" dir="ltr">${e.code || "—"}</span>
-          <span class="v4-q-num" dir="ltr">${e.number || e.phone_number || "—"}</span>
-          ${e.is_sold ? '<span class="v4-q-sold">SOLD</span>' : ""}
-        `;
-        cell.addEventListener("click", async () => {
-          if (!canAction()) return;
-          lockAction();
-          try {
-            await patch({ queue_select_id: e.id });
-            toggleQueue(false);
-          } catch (err) {
-            console.warn(err);
-          }
-        });
-        grid.appendChild(cell);
+        grid.appendChild(buildQueueCell(e));
       });
     } catch (e) {
       grid.innerHTML = `<p class="v4-queue-err">تعذر تحميل القائمة</p>`;

@@ -1338,6 +1338,24 @@ class LiveV4QueueAndInteractiveTests(TestCase):
         self.assertIn('dataset.glyph = "O"', js)
         self.assertIn('dataset.glyph = "Q"', js)
         self.assertIn('dataset.glyph = "0"', js)
+        self.assertIn("buildMiniPlate", js)
+
+    def test_interactive_controls_list_label_and_plate_nav(self):
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        js = (root / "static" / "live_v4" / "js" / "interactive-controls.js").read_text(
+            encoding="utf-8"
+        )
+        css = (root / "static" / "live_v4" / "css" / "broadcast.css").read_text(encoding="utf-8")
+        self.assertIn(">LIST</button>", js)
+        self.assertNotIn(">قائمة</button>", js)
+        self.assertIn("v4-plate-nav", js)
+        self.assertIn("placeChromeAroundPlate", js)
+        self.assertIn("buildMiniPlate", js)
+        self.assertIn(".v4-plate-nav", css)
+        self.assertIn(".v4-mini-plate", css)
+        self.assertIn("page_size=15", js)
 
     def test_state_persists_queue_across_get(self):
         self.client.post(
