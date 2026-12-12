@@ -126,9 +126,8 @@
   }
 
   /**
-   * Build number glyphs.
-   * Digit "1" — flat rectangular stem (no Oswald top-left flag).
-   * Digit "0" — open rectangular zero (distinct from letter O).
+   * Build number glyphs — one shared Oswald face for every digit 0–9.
+   * No per-digit font swaps, CSS stems, or scale transforms.
    */
   function renderNumberGlyphs(el, text) {
     if (!el) return;
@@ -141,14 +140,8 @@
     el.classList.add("has-glyphs");
     Array.from(raw).forEach((ch) => {
       const span = document.createElement("span");
-      if (ch === "1") span.className = "plate-num plate-num-1";
-      else if (ch === "0") span.className = "plate-num plate-num-0";
-      else span.className = "plate-num";
+      span.className = "plate-num";
       span.textContent = ch;
-      if (ch === "0") {
-        span.setAttribute("aria-label", "0");
-        span.dataset.glyph = "0";
-      }
       el.appendChild(span);
     });
   }

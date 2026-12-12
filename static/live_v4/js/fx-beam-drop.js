@@ -160,9 +160,7 @@
     const spans = chars.map((ch, i) => {
       const span = document.createElement("span");
       const isSpace = ch === " " || ch === "\u00a0";
-      if (ch === "1") span.className = "plate-num plate-num-1";
-      else if (ch === "0") span.className = "plate-num plate-num-0";
-      else span.className = "plate-num";
+      span.className = "plate-num";
       if (isSpace) span.classList.add("is-space");
       span.dataset.digitIndex = String(i);
       span.textContent = isSpace ? "\u00a0" : ch;
@@ -319,20 +317,11 @@
         span.style.opacity = "0";
 
         const faller = document.createElement("div");
-        const isOne = ch === "1" || span.classList.contains("plate-num-1");
-        const isZero = ch === "0" || span.classList.contains("plate-num-0");
-        faller.className = isOne
-          ? "plate-digit-fall plate-num plate-num-1"
-          : isZero
-            ? "plate-digit-fall plate-num plate-num-0"
-            : "plate-digit-fall plate-num";
+        faller.className = "plate-digit-fall plate-num";
         faller.textContent = ch === "\u00a0" ? " " : ch;
         faller.setAttribute("aria-hidden", "true");
         copyTypography(span, faller);
-        // Re-apply opaque ink for falling clone (plate-num-1 uses transparent + ::before)
-        if (!isOne) {
-          faller.style.color = getComputedStyle(el).color || "#0a0a0a";
-        }
+        faller.style.color = getComputedStyle(el).color || "#0a0a0a";
         faller.style.left = `${box.x}px`;
         faller.style.top = `${box.y}px`;
         faller.style.width = `${Math.max(box.w, 1)}px`;

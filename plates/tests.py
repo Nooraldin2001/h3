@@ -1321,23 +1321,36 @@ class LiveV4QueueAndInteractiveTests(TestCase):
         self.assertContains(resp, "btn-queue-add")
         self.assertContains(resp, "/live/api/queue/")
 
-    def test_typography_assets_define_o_q_0_1(self):
+    def test_typography_assets_unified_digits_and_code_oq(self):
         from pathlib import Path
 
         root = Path(__file__).resolve().parents[1]
-        css = (root / "static" / "live_v4" / "css" / "plate-system.css").read_text(encoding="utf-8")
-        js = (root / "static" / "live_v4" / "js" / "plate-system.js").read_text(encoding="utf-8")
+        css = (root / "static" / "live_v4" / "css" / "plate-system.css").read_text(
+            encoding="utf-8"
+        )
+        js = (root / "static" / "live_v4" / "js" / "plate-system.js").read_text(
+            encoding="utf-8"
+        )
+        beam = (root / "static" / "live_v4" / "js" / "fx-beam-drop.js").read_text(
+            encoding="utf-8"
+        )
+        # Code letters O/Q remain distinct from digits
         self.assertIn("plate-code-o", css)
         self.assertIn("plate-code-q", css)
-        self.assertIn("plate-num-0", css)
-        self.assertIn("plate-num-1", css)
         self.assertIn("plate-code-o", js)
         self.assertIn("plate-code-q", js)
-        self.assertIn("plate-num-0", js)
-        self.assertIn("plate-num-1", js)
         self.assertIn('dataset.glyph = "O"', js)
         self.assertIn('dataset.glyph = "Q"', js)
-        self.assertIn('dataset.glyph = "0"', js)
+        # Digits 0–9 share one Oswald face — no per-digit classes/stems
+        self.assertIn('"Oswald"', css)
+        self.assertIn(".plate-num", css)
+        self.assertNotIn("plate-num-0", css)
+        self.assertNotIn("plate-num-1", css)
+        self.assertNotIn("plate-num-0", js)
+        self.assertNotIn("plate-num-1", js)
+        self.assertNotIn("plate-num-0", beam)
+        self.assertNotIn("plate-num-1", beam)
+        self.assertIn('span.className = "plate-num"', js)
         self.assertIn("buildMiniPlate", js)
 
     def test_interactive_controls_list_label_and_plate_nav(self):

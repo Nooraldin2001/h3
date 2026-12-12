@@ -87,9 +87,9 @@
   justify-content: center;
   pointer-events: none;
   /*
-    Oswald (OFL) + Arial Black — semi-condensed industrial glyphs closer to
-    real UAE plate stroke/proportion than Barlow Condensed. Not an official
-    FE-Schrift / RTA face; best trusted stack without custom binary fonts.
+    Unified plate face: Oswald (already loaded on V4 display) for every digit
+    0–9 and for codes. Semi-condensed industrial proportions suited to UAE
+    plates; no per-digit glyph substitutions.
   */
   font-family: "Oswald", "Arial Black", "Helvetica Neue", Arial, sans-serif;
   font-weight: 700;
@@ -133,77 +133,28 @@
   gap: 0.05em;
 }
 
+/*
+  Unified digit face (0–9): identical Oswald stack, weight, size, baseline.
+  No per-digit substitutions, ::before stems, or scale transforms.
+*/
 .plate-num {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  line-height: 1;
   position: relative;
+  font-family: inherit;
   font-size: 1em;
   font-weight: inherit;
-}
-
-/*
-  Digit 1 — approved flat rectangular stem (no Oswald flag).
-  Height/weight tuned to Oswald sibling ink (~0.81em tall, ~0.16em thick),
-  not the full em box (oversized) and not the prior undersized 0.60em stem.
-  Slot stays 1em so flex baseline/gap with other digits is unchanged.
-*/
-/* Digit 0 — slightly narrower open oval; distinct from letter O on codes */
-.plate-num-0 {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-stretch: condensed;
-  transform: scaleX(0.88);
+  font-stretch: normal;
+  font-style: normal;
+  font-variant-numeric: tabular-nums lining-nums;
+  line-height: 1;
   letter-spacing: 0;
-}
-
-.plate-num-1 {
-  width: 0.46em;
-  height: 1em;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  text-shadow: none;
-}
-
-.plate-num-1::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  /* Seat on sibling cap/baseline; ~0.84em tall ≈ Oswald ink + solid-bar optics */
-  top: 0.095em;
-  bottom: 0.065em;
-  width: 0.18em;
-  transform: translateX(-50%);
-  background: #0a0a0a;
-  border-radius: 0;
-  box-shadow: 0 0.5px 0 rgba(255, 255, 255, 0.18);
-  pointer-events: none;
-}
-
-.plate-digit.plate-num-1,
-.plate-digit-fall.plate-num-1 {
-  color: transparent !important;
-  -webkit-text-fill-color: transparent !important;
-  text-shadow: none !important;
-  position: relative;
-}
-
-/* Faller clones: identical stem proportions */
-.plate-digit.plate-num-1::before,
-.plate-digit-fall.plate-num-1::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 0.095em;
-  bottom: 0.065em;
-  width: 0.18em;
-  transform: translateX(-50%);
-  background: #0a0a0a;
-  border-radius: 0;
-  pointer-events: none;
+  transform: none;
+  text-shadow: inherit;
+  color: inherit;
+  -webkit-text-fill-color: currentColor;
 }
 
 .plate-code {

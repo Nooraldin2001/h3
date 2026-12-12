@@ -10,9 +10,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&family=Orbitron:wght@500;600;700&family=Oswald:wght@600;700&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="{% static 'live_v4/css/broadcast.css' %}?v=20261115tablet2" />
-  <link rel="stylesheet" href="{% static 'live_v4/css/plate-system.css' %}?v=20261115tablet2" />
-  <link rel="stylesheet" href="{% static 'live_v4/css/fx.css' %}?v=20261113drop2" />
+  <link rel="stylesheet" href="{% static 'live_v4/css/broadcast.css' %}?v=20261115digits1" />
+  <link rel="stylesheet" href="{% static 'live_v4/css/plate-system.css' %}?v=20261115digits1" />
+  <link rel="stylesheet" href="{% static 'live_v4/css/fx.css' %}?v=20261115digits1" />
   {% if can_operate %}<meta name="csrf-token" content="{{ csrf_token }}" />{% endif %}
 </head>
 <body{% if debug %} data-debug="1"{% endif %}{% if can_operate %} data-can-operate="1"{% endif %}>
@@ -125,11 +125,11 @@
     };
   </script>
   <script src="{% static 'live_v4/js/geometry.js' %}?v=20261110lt"></script>
-  <script src="{% static 'live_v4/js/plate-system.js' %}?v=20261115tablet2"></script>
+  <script src="{% static 'live_v4/js/plate-system.js' %}?v=20261115digits1"></script>
   <script src="{% static 'live_v4/js/state-controller.js' %}?v=20261114timer2"></script>
   <script src="{% static 'live_v4/js/timer-controller.js' %}?v=20261114timer2"></script>
   <script src="{% static 'live_v4/js/fx-sold.js' %}?v=20261113soldL2"></script>
-  <script src="{% static 'live_v4/js/fx-beam-drop.js' %}?v=20261115oq1"></script>
+  <script src="{% static 'live_v4/js/fx-beam-drop.js' %}?v=20261115digits1"></script>
   <script src="{% static 'live_v4/js/fx-aging.js' %}?v=20261110lt"></script>
   <script src="{% static 'live_v4/js/fx-bg-plates.js' %}?v=20261110lt"></script>
   <script src="{% static 'live_v4/js/character-prototype-media.js' %}?v=20261110sz25"></script>
