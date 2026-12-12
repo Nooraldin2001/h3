@@ -492,47 +492,80 @@ html, body {
   cursor: pointer;
 }
 
+/* Compact LIST popup — tablet-friendly, not full-screen */
 .v4-queue-panel {
   position: absolute;
-  inset: 8% 8% 14%;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(720px, calc(100vw - 32px));
+  max-height: min(520px, calc(100dvh - 48px));
   z-index: 50;
-  background: rgba(8, 12, 18, 0.88);
+  background: rgba(8, 12, 18, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 16px;
-  padding: 16px 18px 12px;
+  border-radius: 14px;
+  padding: 0;
   color: #f2f4f8;
   backdrop-filter: blur(10px);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 0;
   direction: rtl;
+  overflow: hidden;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
 }
 .v4-queue-panel[hidden] { display: none !important; }
 .v4-queue-head {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   font-family: "Cairo", sans-serif;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
-.v4-queue-meta { opacity: 0.75; font-size: 14px; margin-inline-end: auto; }
+.v4-queue-head strong {
+  font-family: "Rajdhani", "Cairo", sans-serif;
+  letter-spacing: 0.08em;
+  font-size: 1.05rem;
+}
+.v4-queue-meta {
+  opacity: 0.75;
+  font-size: 12px;
+  margin-inline-end: auto;
+  white-space: nowrap;
+}
+.v4-queue-add,
 .v4-queue-close {
-  border: 0;
-  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
   color: #fff;
-  font-size: 28px;
+  font-size: 22px;
   line-height: 1;
   cursor: pointer;
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 10px;
+  touch-action: manipulation;
+}
+.v4-queue-add {
+  background: rgba(45, 108, 223, 0.85);
+  border-color: rgba(120, 170, 255, 0.55);
+  font-weight: 700;
+}
+.v4-queue-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 10px 12px;
 }
 .v4-queue-grid {
-  flex: 1;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-  gap: 12px;
-  overflow: auto;
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 10px;
   align-content: start;
-  padding: 4px 2px 8px;
 }
 .v4-queue-cell {
   position: relative;
@@ -540,16 +573,15 @@ html, body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 14px 10px 12px;
+  gap: 0;
+  padding: 22px 8px 10px;
   border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.05);
   color: inherit;
-  cursor: pointer;
   text-align: center;
   font-family: "Cairo", sans-serif;
-  min-height: 78px;
+  min-height: 70px;
   touch-action: manipulation;
 }
 .v4-queue-cell.is-active {
@@ -557,43 +589,78 @@ html, body {
   box-shadow: 0 0 0 1px rgba(255, 210, 90, 0.4), 0 8px 20px rgba(0, 0, 0, 0.28);
   background: rgba(255, 210, 90, 0.08);
 }
-.v4-queue-cell.is-sold {
-  /* Keep plate readable; status via badge only */
-  opacity: 1;
+.v4-queue-cell.is-sold { opacity: 1; }
+.v4-queue-select {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  touch-action: manipulation;
 }
 .v4-queue-badges {
   position: absolute;
-  top: 6px;
+  top: 4px;
   left: 6px;
-  right: 6px;
+  right: 34px;
   display: flex;
-  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
   align-items: flex-start;
   pointer-events: none;
   z-index: 5;
 }
 .v4-q-active {
-  font-size: 9px;
+  font-size: 8px;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   color: #1a1408;
   background: rgba(255, 210, 90, 0.95);
   border-radius: 4px;
-  padding: 2px 6px;
+  padding: 2px 5px;
+}
+.v4-q-sold,
+.v4-q-available {
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  border-radius: 4px;
+  padding: 2px 5px;
+  pointer-events: none;
+  user-select: none;
 }
 .v4-q-sold {
-  margin-inline-start: auto;
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
   color: #fff;
   background: rgba(180, 36, 36, 0.92);
-  border-radius: 4px;
-  padding: 2px 6px;
 }
+.v4-q-available {
+  color: #d8ffe8;
+  background: rgba(28, 110, 70, 0.88);
+}
+.v4-q-del {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  left: auto;
+  z-index: 6;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.v4-q-del:hover { background: rgba(160, 40, 40, 0.9); }
 .v4-mini-plate {
   position: relative;
-  width: 152px;
+  width: 168px;
   max-width: 100%;
   filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.35));
   pointer-events: none;
@@ -601,73 +668,111 @@ html, body {
 .v4-mini-shell {
   width: 100%;
   height: 100%;
-  /* Inherit plate-system border-radius per type */
 }
 .v4-mini-plate .plate-overlay {
-  /* Inherit Oswald / glyph CSS from plate-system.css */
   letter-spacing: 0.02em;
 }
 .v4-mini-plate .plate-number.has-glyphs {
   gap: 0.04em;
 }
-.v4-queue-fallback {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.v4-queue-err {
+  margin: 12px;
+  text-align: center;
+  opacity: 0.85;
 }
 .v4-q-type { font-size: 11px; opacity: 0.7; text-transform: uppercase; }
 .v4-q-code, .v4-q-num { font-family: "Oswald", "Rajdhani", sans-serif; font-weight: 700; font-size: 18px; }
 .v4-queue-pager {
+  flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 16px;
+  gap: 14px;
   font-family: "Rajdhani", sans-serif;
+  padding: 8px 12px 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 .v4-queue-pager button {
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 40px;
+  min-height: 40px;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.25);
   background: rgba(255, 255, 255, 0.08);
   color: #fff;
-  font-size: 22px;
+  font-size: 20px;
   cursor: pointer;
 }
 .v4-queue-pager button:disabled { opacity: 0.35; cursor: default; }
 
+/* Compact Add/Edit dialog — tablet + virtual keyboard safe */
 .v4-dialog {
   position: absolute;
   inset: 0;
   z-index: 60;
-  background: rgba(0, 0, 0, 0.45);
+  background: rgba(0, 0, 0, 0.5);
   display: grid;
   place-items: center;
+  padding: 12px;
+  overscroll-behavior: contain;
 }
 .v4-dialog[hidden] { display: none !important; }
 .v4-dialog-card {
-  width: min(420px, 90%);
+  width: min(380px, calc(100vw - 28px));
+  max-height: calc(100dvh - 32px);
   background: #141a24;
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 14px;
-  padding: 18px 18px 14px;
+  padding: 0;
   color: #f4f6fa;
   display: flex;
   flex-direction: column;
-  gap: 10px;
   font-family: "Cairo", sans-serif;
   direction: rtl;
+  overflow: hidden;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
 }
-.v4-dialog-card h3 { margin: 0 0 4px; font-size: 1.15rem; }
+.v4-dialog-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.v4-dialog-head h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+.v4-dialog-x {
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font-size: 24px;
+  min-width: 36px;
+  min-height: 36px;
+  cursor: pointer;
+}
+.v4-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 .v4-dialog-card label {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
 }
 .v4-dialog-card input,
 .v4-dialog-card select {
-  min-height: 42px;
+  min-height: 40px;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.22);
   background: rgba(255, 255, 255, 0.08);
@@ -676,25 +781,48 @@ html, body {
   font-size: 1rem;
 }
 .v4-dialog-actions {
+  flex: 0 0 auto;
   display: flex;
-  gap: 10px;
+  gap: 8px;
   justify-content: flex-start;
-  margin-top: 6px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.2);
 }
 .v4-dialog-actions button {
-  min-height: 44px;
-  min-width: 96px;
+  min-height: 42px;
+  min-width: 88px;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.25);
   background: rgba(255, 255, 255, 0.1);
   color: #fff;
   cursor: pointer;
   font-family: inherit;
+  touch-action: manipulation;
 }
 .v4-dialog-actions button.primary {
   background: #2d6cdf;
   border-color: #2d6cdf;
 }
+.v4-dialog-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
 .v4-dialog-error { color: #ff9b9b; margin: 0; font-size: 0.85rem; }
+
+@media (max-width: 900px), (max-height: 700px) {
+  .v4-queue-panel {
+    width: min(640px, calc(100vw - 24px));
+    max-height: calc(100dvh - 36px);
+  }
+  .v4-queue-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+  .v4-mini-plate { width: 148px; }
+  .v4-dialog-card {
+    width: min(360px, calc(100vw - 20px));
+    max-height: calc(100dvh - 24px);
+  }
+}
 
 #plate { cursor: pointer; }

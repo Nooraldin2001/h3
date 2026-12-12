@@ -25,19 +25,19 @@ def normalize_phone(raw) -> str:
 
 
 def validate_plate_fields(plate_type: str, code: str, number: str, phone_number: str = "") -> str | None:
-	"""Return error message or None if valid."""
+	"""Return Arabic error message or None if valid."""
 	if plate_type not in VALID_PLATE_TYPES:
-		return "Invalid plate type"
+		return "نوع اللوحة غير صالح"
 	if plate_type in PHONE_TYPES:
 		if not normalize_phone(phone_number) and not normalize_number(number):
-			return "Phone number required"
+			return "رقم الهاتف مطلوب"
 		return None
 	if not normalize_number(number):
-		return "Plate number required"
+		return "رقم اللوحة مطلوب"
 	# Codes may be blank for some layouts; letters must be A–Z / AA-style when present
 	c = normalize_code(code)
 	if c and not all(ch.isalnum() for ch in c):
-		return "Invalid plate code"
+		return "رمز اللوحة غير صالح"
 	return None
 
 

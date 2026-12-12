@@ -1353,9 +1353,107 @@ class LiveV4QueueAndInteractiveTests(TestCase):
         self.assertIn("v4-plate-nav", js)
         self.assertIn("placeChromeAroundPlate", js)
         self.assertIn("buildMiniPlate", js)
+        self.assertIn("v4-queue-add", js)
+        self.assertIn("v4-q-del", js)
+        self.assertIn("v4-q-available", js)
+        self.assertIn('mode: "add"', js)
         self.assertIn(".v4-plate-nav", css)
         self.assertIn(".v4-mini-plate", css)
+        self.assertIn("100dvh", css)
         self.assertIn("page_size=15", js)
+
+    def test_select_navigate_add_edit_do_not_change_sale_flags(self):
+        from .models import LiveAuctionQueueEntry
+
+        a = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps(
+                {"action": "add", "plate_type": "dubai", "code": "AA", "number": "1111"}
+            ),
+            content_type="application/json",
+        ).json()["entry"]["id"]
+        b = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps(
+                {"action": "add", "plate_type": "dubai", "code": "BB", "number": "2222"}
+            ),
+            content_type="application/json",
+        ).json()["entry"]["id"]
+        self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps({"action": "select", "id": a}),
+            content_type="application/json",
+        )
+        sold = self._patch({"trigger_sold": True, "sold_style": "fireworks"})
+        self.assertEqual(sold.status_code, 200)
+        entry_a = LiveAuctionQueueEntry.objects.get(pk=a)
+        self.assertTrue(entry_a.is_sold)
+        sold_at = entry_a.sold_at
+
+        # Select other plate
+        sel = self._patch({"queue_select_id": b})
+        self.assertEqual(sel.status_code, 200)
+        entry_a.refresh_from_db()
+        self.assertTrue(entry_a.is_sold)
+        self.assertEqual(entry_a.sold_at, sold_at)
+        entry_b = LiveAuctionQueueEntry.objects.get(pk=b)
+        self.assertFalse(entry_b.is_sold)
+
+        # Navigate back
+        nav = self._patch({"queue_navigate": "prev"})
+        self.assertEqual(nav.status_code, 200)
+        entry_a.refresh_from_db()
+        self.assertTrue(entry_a.is_sold)
+        self.assertEqual(entry_a.sold_at, sold_at)
+
+        # Edit active plate fields — must not clear sale
+        edit = self._patch(
+            {
+                "edit_active_queue": {
+                    "entry_id": a,
+                    "plate_type": "dubai",
+                    "code": "AA",
+                    "number": "1111",
+                }
+            }
+        )
+        self.assertEqual(edit.status_code, 200)
+        entry_a.refresh_from_db()
+        self.assertTrue(entry_a.is_sold)
+
+        # Add new plate — defaults AVAILABLE
+        add = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps(
+                {"action": "add", "plate_type": "dubai", "code": "CC", "number": "3333"}
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(add.status_code, 201)
+        new_id = add.json()["entry"]["id"]
+        new_entry = LiveAuctionQueueEntry.objects.get(pk=new_id)
+        self.assertFalse(new_entry.is_sold)
+        self.assertIsNone(new_entry.sold_at)
+        entry_a.refresh_from_db()
+        self.assertTrue(entry_a.is_sold)
+
+    def test_add_validation_arabic_and_rejects_empty_number(self):
+        bad = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps({"action": "add", "plate_type": "dubai", "code": "AA", "number": ""}),
+            content_type="application/json",
+        )
+        self.assertEqual(bad.status_code, 400)
+        self.assertIn("رقم اللوحة مطلوب", bad.json()["error"])
+        ok = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps(
+                {"action": "add", "plate_type": "dubai", "code": "AA", "number": "5555"}
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(ok.status_code, 201)
+        self.assertFalse(ok.json()["entry"]["is_sold"])
 
     def test_state_persists_queue_across_get(self):
         self.client.post(

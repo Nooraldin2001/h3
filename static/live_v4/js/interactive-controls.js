@@ -1,6 +1,6 @@
 /**
  * H2 Live V4 — operator interactive controls on broadcast
- * (plate-adjacent nav, MIN/SOLD, LIST mini-plates, plate editor).
+ * (plate-adjacent nav, MIN/SOLD, LIST mini-plates +/−, compact editor).
  * Only boots when H2V4_DJANGO.canOperate is true.
  */
 (function (global) {
@@ -8,7 +8,7 @@
   if (!cfg || cfg.mode !== "display" || !cfg.canOperate) return;
 
   const NAV_COOLDOWN_MS = 450;
-  const ACTION_COOLDOWN_MS = 600;
+  const ACTION_COOLDOWN_MS = 650;
   const NAV_GAP_PX = 10;
   const NAV_WIDTH_PX = 52;
   let navLockUntil = 0;
@@ -16,10 +16,17 @@
   let dialogOpen = false;
   let queuePage = 1;
   let lastQueueSig = "";
+  let saveInFlight = false;
+  let deleteInFlight = false;
 
   function csrfToken() {
     const m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
-    return m ? decodeURIComponent(m[1]) : "";
+    if (m) return decodeURIComponent(m[1]);
+    const inp = document.querySelector("input[name=csrfmiddlewaretoken]");
+    if (inp && inp.value) return inp.value;
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    if (meta && meta.content) return meta.content;
+    return "";
   }
 
   function withOp(payload) {
@@ -28,12 +35,42 @@
     return body;
   }
 
+  function parseErr(e) {
+    let msg = String((e && e.message) || e || "");
+    try {
+      const j = JSON.parse(msg);
+      if (j && j.error) msg = String(j.error);
+    } catch (err) {
+      /* plain */
+    }
+    return msg.slice(0, 280);
+  }
+
   async function patch(payload) {
     if (global.H2V4DjangoBridge?.sendPatch) {
       return global.H2V4DjangoBridge.sendPatch(withOp(payload));
     }
     const res = await fetch(cfg.stateUrl, {
       method: "PATCH",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-CSRFToken": csrfToken(),
+        "X-H2-Operator-Token": cfg.operatorToken || "",
+      },
+      body: JSON.stringify(withOp(payload)),
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  }
+
+  async function queueAction(payload, method) {
+    if (global.H2V4DjangoBridge?.sendQueue) {
+      return global.H2V4DjangoBridge.sendQueue(method || "POST", withOp(payload));
+    }
+    const res = await fetch(cfg.queueUrl || "/live/api/queue/", {
+      method: method || "POST",
       credentials: "same-origin",
       headers: {
         "Content-Type": "application/json",
@@ -64,7 +101,7 @@
   function isInteractiveTarget(t) {
     if (!t || !t.closest) return false;
     return !!t.closest(
-      "button, a, input, select, textarea, [role='dialog'], .v4-dialog, .v4-queue-panel, .v4-broadcast-actions, .v4-plate-nav"
+      "button, a, input, select, textarea, [role='dialog'], .v4-dialog, .v4-queue-panel, .v4-broadcast-actions, .v4-plate-nav, .v4-q-del, .v4-queue-add"
     );
   }
 
@@ -98,10 +135,6 @@
     }
   }
 
-  /**
-   * Position MIN/SOLD/LIST under the plate and prev/next beside it.
-   * All coords are relative to .stage-scale (outside stage transform).
-   */
   function placeChromeAroundPlate(host, actions, leftNav, rightNav) {
     if (!host) return;
     const plate = document.getElementById("plate");
@@ -167,7 +200,6 @@
     btn.addEventListener(
       "pointerdown",
       (ev) => {
-        // Touch / pen: flash visible feedback without relying on hover
         if (ev.pointerType === "touch" || ev.pointerType === "pen") {
           show();
           window.setTimeout(scheduleHide, 420);
@@ -226,11 +258,14 @@
     queuePanel.setAttribute("aria-label", "Auction plate queue");
     queuePanel.innerHTML = `
       <div class="v4-queue-head">
-        <strong>لوحات المزاد</strong>
+        <button type="button" class="v4-queue-add" id="v4-queue-add" aria-label="Add plate">+</button>
+        <strong>LIST</strong>
         <span class="v4-queue-meta" id="v4-queue-meta"></span>
         <button type="button" class="v4-queue-close" id="v4-queue-close" aria-label="Close">×</button>
       </div>
-      <div class="v4-queue-grid" id="v4-queue-grid" dir="rtl"></div>
+      <div class="v4-queue-body">
+        <div class="v4-queue-grid" id="v4-queue-grid" dir="rtl"></div>
+      </div>
       <div class="v4-queue-pager">
         <button type="button" id="v4-queue-prev" aria-label="Previous page">‹</button>
         <span id="v4-queue-page-label">1 / 1</span>
@@ -244,33 +279,39 @@
     dialog.hidden = true;
     dialog.setAttribute("role", "dialog");
     dialog.setAttribute("aria-modal", "true");
+    dialog.dataset.mode = "edit";
     dialog.innerHTML = `
       <div class="v4-dialog-card">
-        <h3>تعديل اللوحة</h3>
-        <label>الإمارة
-          <select id="v4-edit-type">
-            <option value="dubai">دبي</option>
-            <option value="dubai_yellow">دبي كلاسيك</option>
-            <option value="abudhabi">أبوظبي</option>
-            <option value="sharjah">الشارقة</option>
-            <option value="ajman">عجمان</option>
-            <option value="rasalkhimma">رأس الخيمة</option>
-            <option value="ummalquain">أم القيوين</option>
-            <option value="fujairah">الفجيرة</option>
-            <option value="du">du</option>
-            <option value="etisalat">Etisalat</option>
-          </select>
-        </label>
-        <label>الرمز
-          <input id="v4-edit-code" type="text" maxlength="10" dir="ltr" />
-        </label>
-        <label>الرقم
-          <input id="v4-edit-number" type="text" maxlength="10" dir="ltr" />
-        </label>
-        <label class="v4-edit-phone-wrap">الهاتف
-          <input id="v4-edit-phone" type="text" maxlength="30" dir="ltr" />
-        </label>
-        <p class="v4-dialog-error" id="v4-edit-error" hidden></p>
+        <div class="v4-dialog-head">
+          <h3 id="v4-edit-title">تعديل اللوحة</h3>
+          <button type="button" class="v4-dialog-x" id="v4-edit-x" aria-label="Close">×</button>
+        </div>
+        <div class="v4-dialog-body">
+          <label>الإمارة
+            <select id="v4-edit-type">
+              <option value="dubai">دبي</option>
+              <option value="dubai_yellow">دبي كلاسيك</option>
+              <option value="abudhabi">أبوظبي</option>
+              <option value="sharjah">الشارقة</option>
+              <option value="ajman">عجمان</option>
+              <option value="rasalkhimma">رأس الخيمة</option>
+              <option value="ummalquain">أم القيوين</option>
+              <option value="fujairah">الفجيرة</option>
+              <option value="du">du</option>
+              <option value="etisalat">Etisalat</option>
+            </select>
+          </label>
+          <label>الرمز
+            <input id="v4-edit-code" type="text" maxlength="10" dir="ltr" autocomplete="off" />
+          </label>
+          <label>الرقم
+            <input id="v4-edit-number" type="text" maxlength="10" dir="ltr" inputmode="numeric" autocomplete="off" />
+          </label>
+          <label class="v4-edit-phone-wrap">الهاتف
+            <input id="v4-edit-phone" type="text" maxlength="30" dir="ltr" inputmode="tel" autocomplete="off" />
+          </label>
+          <p class="v4-dialog-error" id="v4-edit-error" hidden></p>
+        </div>
         <div class="v4-dialog-actions">
           <button type="button" id="v4-edit-cancel">إلغاء</button>
           <button type="button" class="primary" id="v4-edit-save">حفظ</button>
@@ -317,17 +358,11 @@
           ? await patch({ cancel_sold: true, clear_sold: true })
           : await patch({ trigger_sold: true, sold_style: "fireworks" });
         syncSoldButton(next || global.H2V4State?.getState?.());
+        if (!document.getElementById("v4-queue-panel")?.hidden) renderQueuePage();
       } catch (e) {
         console.warn("[H2V4 interactive] sold", e);
-        let msg = String(e.message || e);
         try {
-          const parsed = JSON.parse(msg);
-          if (parsed && parsed.error) msg = String(parsed.error);
-        } catch (err) {
-          /* plain text */
-        }
-        try {
-          window.alert(msg.slice(0, 280));
+          window.alert(parseErr(e));
         } catch (err) {
           /* ignore */
         }
@@ -340,6 +375,11 @@
       toggleQueue(true);
     });
     document.getElementById("v4-queue-close")?.addEventListener("click", () => toggleQueue(false));
+    document.getElementById("v4-queue-add")?.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      openEditor({ mode: "add" });
+    });
     document.getElementById("v4-queue-prev")?.addEventListener("click", () => {
       if (queuePage > 1) {
         queuePage -= 1;
@@ -357,11 +397,12 @@
         return;
       }
       if (dialogOpen) return;
-      openEditor();
+      openEditor({ mode: "edit" });
     });
     plate?.classList.add("v4-plate-editable");
 
     document.getElementById("v4-edit-cancel")?.addEventListener("click", closeEditor);
+    document.getElementById("v4-edit-x")?.addEventListener("click", closeEditor);
     document.getElementById("v4-edit-save")?.addEventListener("click", saveEditor);
     dialog.addEventListener("click", (ev) => {
       if (ev.target === dialog) closeEditor();
@@ -371,7 +412,9 @@
       syncSoldButton(ev.detail);
       const q = ev.detail && ev.detail.queue;
       if (!q) return;
-      const sig = `${q.total}:${q.active_queue_entry_id}:${q.sold_count}:${(q.entries || []).map((e) => e.id + (e.is_sold ? "s" : "")).join(",")}`;
+      const sig = `${q.total}:${q.active_queue_entry_id}:${q.sold_count}:${(q.entries || [])
+        .map((e) => e.id + (e.is_sold ? "s" : ""))
+        .join(",")}`;
       if (sig !== lastQueueSig) {
         lastQueueSig = sig;
         if (!document.getElementById("v4-queue-panel")?.hidden) renderQueuePage();
@@ -401,62 +444,114 @@
   }
 
   function buildQueueCell(entry) {
-    const cell = document.createElement("button");
-    cell.type = "button";
+    const cell = document.createElement("div");
     cell.className =
       "v4-queue-cell" + (entry.is_active ? " is-active" : "") + (entry.is_sold ? " is-sold" : "");
-    cell.setAttribute("aria-label", `${entry.plate_type} ${entry.code || ""} ${entry.number || entry.phone_number || ""}`.trim());
+    cell.dataset.entryId = String(entry.id);
 
     const badges = document.createElement("div");
     badges.className = "v4-queue-badges";
+    badges.setAttribute("aria-hidden", "true");
+
     if (entry.is_active) {
       const active = document.createElement("span");
       active.className = "v4-q-active";
       active.textContent = "ACTIVE";
       badges.appendChild(active);
     }
-    if (entry.is_sold) {
-      const sold = document.createElement("span");
-      sold.className = "v4-q-sold";
-      sold.textContent = "SOLD";
-      badges.appendChild(sold);
-    }
+
+    const status = document.createElement("span");
+    status.className = entry.is_sold ? "v4-q-sold" : "v4-q-available";
+    status.textContent = entry.is_sold ? "SOLD" : "AVAILABLE";
+    badges.appendChild(status);
     cell.appendChild(badges);
+
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "v4-q-del";
+    del.setAttribute("aria-label", "Delete plate");
+    del.textContent = "×";
+    del.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      deleteEntry(entry);
+    });
+    cell.appendChild(del);
+
+    const selectBtn = document.createElement("button");
+    selectBtn.type = "button";
+    selectBtn.className = "v4-queue-select";
+    selectBtn.setAttribute(
+      "aria-label",
+      `Select ${entry.plate_type} ${entry.code || ""} ${entry.number || entry.phone_number || ""}`.trim()
+    );
 
     const ps = global.H2PlateSystem;
     if (ps?.buildMiniPlate) {
-      const mini = ps.buildMiniPlate(
-        {
-          plate_type: entry.plate_type,
-          code: entry.code,
-          number: entry.number,
-          phone_number: entry.phone_number,
-        },
-        { widthPx: 152 }
+      selectBtn.appendChild(
+        ps.buildMiniPlate(
+          {
+            plate_type: entry.plate_type,
+            code: entry.code,
+            number: entry.number,
+            phone_number: entry.phone_number,
+          },
+          { widthPx: 168 }
+        )
       );
-      cell.appendChild(mini);
     } else {
-      const fallback = document.createElement("div");
-      fallback.className = "v4-queue-fallback";
-      fallback.innerHTML = `
+      selectBtn.innerHTML = `
         <span class="v4-q-type">${entry.plate_type}</span>
         <span class="v4-q-code" dir="ltr">${entry.code || "—"}</span>
         <span class="v4-q-num" dir="ltr">${entry.number || entry.phone_number || "—"}</span>
       `;
-      cell.appendChild(fallback);
     }
 
-    cell.addEventListener("click", async () => {
+    selectBtn.addEventListener("click", async (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
       if (!canAction()) return;
       lockAction();
       try {
+        // Selection only — must never change is_sold
         await patch({ queue_select_id: entry.id });
         toggleQueue(false);
       } catch (err) {
         console.warn(err);
+        try {
+          window.alert(parseErr(err));
+        } catch (e2) {
+          /* ignore */
+        }
       }
     });
+    cell.appendChild(selectBtn);
     return cell;
+  }
+
+  async function deleteEntry(entry) {
+    if (deleteInFlight || !canAction()) return;
+    const soldWarn = entry.is_sold
+      ? "\n\nتحذير: هذه اللوحة معلّمة SOLD. الحذف يزيلها من طابور المزاد الحالي وقد يؤثر على توفر سجل البيع في الواجهة."
+      : "";
+    const ok = window.confirm(
+      `حذف اللوحة ${entry.code || ""} ${entry.number || entry.phone_number || ""} من الطابور؟${soldWarn}`
+    );
+    if (!ok) return;
+    deleteInFlight = true;
+    lockAction();
+    try {
+      await queueAction({ id: entry.id }, "DELETE");
+      await renderQueuePage();
+    } catch (e) {
+      try {
+        window.alert(parseErr(e) || "فشل الحذف");
+      } catch (err) {
+        /* ignore */
+      }
+    } finally {
+      deleteInFlight = false;
+    }
   }
 
   async function renderQueuePage() {
@@ -469,7 +564,7 @@
       queuePage = data.page || 1;
       const pages = data.pages || 1;
       if (queuePage > pages) queuePage = pages;
-      meta.textContent = `${data.available_count ?? 0} متاح · ${data.sold_count ?? 0} مباع · ${data.total ?? 0} إجمالي`;
+      meta.textContent = `${data.available_count ?? 0} متاح · ${data.sold_count ?? 0} مباع · ${data.total ?? 0}`;
       label.textContent = `${queuePage} / ${pages}`;
       document.getElementById("v4-queue-prev").disabled = queuePage <= 1;
       document.getElementById("v4-queue-next").disabled = queuePage >= pages;
@@ -482,14 +577,28 @@
     }
   }
 
-  function openEditor() {
+  function openEditor(opts) {
+    const mode = opts && opts.mode === "add" ? "add" : "edit";
     const st = global.H2V4State?.getState?.() || cfg.initialState || {};
     const dlg = document.getElementById("v4-plate-edit");
     if (!dlg) return;
-    document.getElementById("v4-edit-type").value = st.plate_type || "dubai";
-    document.getElementById("v4-edit-code").value = st.code || "";
-    document.getElementById("v4-edit-number").value = st.number || "";
-    document.getElementById("v4-edit-phone").value = st.phone_number || "";
+    dlg.dataset.mode = mode;
+    const title = document.getElementById("v4-edit-title");
+    if (title) title.textContent = mode === "add" ? "إضافة لوحة" : "تعديل اللوحة";
+
+    if (mode === "add") {
+      document.getElementById("v4-edit-type").value = "dubai";
+      document.getElementById("v4-edit-code").value = "";
+      document.getElementById("v4-edit-number").value = "";
+      document.getElementById("v4-edit-phone").value = "";
+      dlg.dataset.entryId = "";
+    } else {
+      document.getElementById("v4-edit-type").value = st.plate_type || "dubai";
+      document.getElementById("v4-edit-code").value = st.code || "";
+      document.getElementById("v4-edit-number").value = st.number || "";
+      document.getElementById("v4-edit-phone").value = st.phone_number || "";
+      dlg.dataset.entryId = st.active_queue_entry_id || "";
+    }
     const err = document.getElementById("v4-edit-error");
     if (err) {
       err.hidden = true;
@@ -497,45 +606,95 @@
     }
     dlg.hidden = false;
     dialogOpen = true;
-    dlg.dataset.entryId = st.active_queue_entry_id || "";
+    window.setTimeout(() => {
+      const focusEl =
+        mode === "add"
+          ? document.getElementById("v4-edit-number")
+          : document.getElementById("v4-edit-code");
+      focusEl?.focus?.();
+    }, 40);
   }
 
   function closeEditor() {
     const dlg = document.getElementById("v4-plate-edit");
     if (dlg) dlg.hidden = true;
     dialogOpen = !document.getElementById("v4-queue-panel")?.hidden;
+    saveInFlight = false;
+    const saveBtn = document.getElementById("v4-edit-save");
+    if (saveBtn) saveBtn.disabled = false;
   }
 
   async function saveEditor() {
+    if (saveInFlight) return;
     const dlg = document.getElementById("v4-plate-edit");
     const err = document.getElementById("v4-edit-error");
+    const mode = dlg?.dataset.mode || "edit";
     const plate_type = document.getElementById("v4-edit-type").value;
     const code = document.getElementById("v4-edit-code").value.trim();
     const number = document.getElementById("v4-edit-number").value.trim();
     const phone_number = document.getElementById("v4-edit-phone").value.trim();
     const entry_id = dlg?.dataset.entryId ? Number(dlg.dataset.entryId) : null;
-    if (!canAction()) return;
+    const saveBtn = document.getElementById("v4-edit-save");
+
+    if (!number && plate_type !== "du" && plate_type !== "etisalat") {
+      if (err) {
+        err.hidden = false;
+        err.textContent = "رقم اللوحة مطلوب";
+      }
+      return;
+    }
+    if ((plate_type === "du" || plate_type === "etisalat") && !phone_number && !number) {
+      if (err) {
+        err.hidden = false;
+        err.textContent = "رقم الهاتف مطلوب";
+      }
+      return;
+    }
+
+    saveInFlight = true;
+    if (saveBtn) saveBtn.disabled = true;
     lockAction();
     try {
-      await patch({
-        edit_active_queue: {
-          entry_id: entry_id || undefined,
+      if (mode === "add") {
+        // Create only — must not mark sold
+        await queueAction({
+          action: "add",
           plate_type,
           code,
           number,
           phone_number,
-        },
-        plate_type,
-        code,
-        number,
-        phone_number,
-      });
-      closeEditor();
+        });
+        closeEditor();
+        if (!document.getElementById("v4-queue-panel")?.hidden) {
+          await renderQueuePage();
+        } else {
+          toggleQueue(true);
+        }
+      } else {
+        await patch({
+          edit_active_queue: {
+            entry_id: entry_id || undefined,
+            plate_type,
+            code,
+            number,
+            phone_number,
+          },
+          plate_type,
+          code,
+          number,
+          phone_number,
+        });
+        closeEditor();
+      }
     } catch (e) {
       if (err) {
         err.hidden = false;
-        err.textContent = String(e.message || e).slice(0, 180);
+        err.textContent = parseErr(e);
       }
+      // Keep dialog open on failure
+    } finally {
+      saveInFlight = false;
+      if (saveBtn) saveBtn.disabled = false;
     }
   }
 

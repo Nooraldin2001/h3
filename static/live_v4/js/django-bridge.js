@@ -30,7 +30,27 @@
 
   function csrfToken() {
     const m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
-    return m ? decodeURIComponent(m[1]) : "";
+    if (m) return decodeURIComponent(m[1]);
+    const inp = document.querySelector("input[name=csrfmiddlewaretoken]");
+    if (inp && inp.value) return inp.value;
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    if (meta && meta.content) return meta.content;
+    return "";
+  }
+
+  function parseApiError(text, status) {
+    const raw = String(text || "").trim();
+    if (!raw) return `طلب فاشل (${status || "?"})`;
+    try {
+      const j = JSON.parse(raw);
+      if (j && j.error) return String(j.error);
+    } catch (e) {
+      /* plain / HTML */
+    }
+    if (/csrf/i.test(raw)) return "انتهت صلاحية الحماية (CSRF). حدّث الصفحة وحاول مرة أخرى.";
+    if (status === 403) return "غير مصرح — سجّل الدخول أو افتح رابط التحكم (?op=).";
+    if (status === 409) return raw.slice(0, 240);
+    return raw.replace(/<[^>]+>/g, " ").slice(0, 240) || `طلب فاشل (${status})`;
   }
 
   function liveTextFromServer(server) {
@@ -219,7 +239,7 @@
       });
       if (!res.ok) {
         const err = await res.text();
-        throw new Error(err || `patch ${res.status}`);
+        throw new Error(parseApiError(err, res.status));
       }
       const state = await res.json();
       // Only apply if no newer PATCH started while we waited
@@ -299,6 +319,19 @@
 
   async function sendQueue(method, payload) {
     const url = cfg.queueUrl || "/live/api/queue/";
+    const token = csrfToken();
+    if (!token && (method || "POST") !== "GET") {
+      // Ensure CSRF cookie exists (control/display already set it; recover if missing)
+      try {
+        await fetch(url + (url.includes("?") ? "&" : "?") + "page=1", {
+          credentials: "same-origin",
+          headers: { Accept: "application/json" },
+          cache: "no-store",
+        });
+      } catch (e) {
+        /* ignore */
+      }
+    }
     const res = await fetch(url, {
       method: method || "POST",
       credentials: "same-origin",
@@ -310,7 +343,7 @@
     });
     if (!res.ok) {
       const err = await res.text();
-      throw new Error(err || `queue ${res.status}`);
+      throw new Error(parseApiError(err, res.status));
     }
     const state = await res.json();
     // select/navigate/sold return full state; CRUD returns queue envelope
@@ -319,16 +352,28 @@
       lastJson = JSON.stringify(state);
       notifyStateApplied(state);
       publishPush(state);
-    } else if (state.state) {
+      return state;
+    }
+    if (state.state && state.state.plate_type != null) {
       applyServerState(state.state);
       lastJson = JSON.stringify(state.state);
       notifyStateApplied(state.state);
       publishPush(state.state);
-    } else {
-      notifyStateApplied({ queue: state });
-      publishPush({ ...(cfg.initialState || {}), queue: state });
+      return state;
     }
-    return state;
+    // After add/edit/delete/reorder: refresh authoritative full state (never push stale initialState)
+    try {
+      const fresh = await fetchState();
+      applyServerState(fresh);
+      lastJson = JSON.stringify(fresh);
+      notifyStateApplied(fresh);
+      publishPush(fresh);
+      // Preserve CRUD envelope fields (entry, total, …) for callers
+      return Object.assign({}, state, { state: fresh });
+    } catch (e) {
+      notifyStateApplied({ queue: state });
+      return state;
+    }
   }
 
   global.H2V4DjangoBridge = {

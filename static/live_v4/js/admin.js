@@ -813,10 +813,19 @@
 
   function bindQueue() {
     if (mode !== "django") return;
+    let addInFlight = false;
     document.getElementById("btn-queue-add")?.addEventListener("click", async () => {
+      if (addInFlight) return;
       const plate_type = document.getElementById("queue-plate-type")?.value || "dubai";
       const code = document.getElementById("queue-code")?.value || "";
       const number = document.getElementById("queue-number")?.value || "";
+      if (!number.trim() && plate_type !== "du" && plate_type !== "etisalat") {
+        setStatus("خطأ الطابور: رقم اللوحة مطلوب");
+        return;
+      }
+      addInFlight = true;
+      const btn = document.getElementById("btn-queue-add");
+      if (btn) btn.disabled = true;
       try {
         await queueAction({ action: "add", plate_type, code, number });
         document.getElementById("queue-code").value = "";
@@ -824,7 +833,17 @@
         await refreshQueueFull();
         setStatus("تمت إضافة لوحة للطابور");
       } catch (e) {
-        setStatus(`خطأ الطابور: ${e.message || e}`);
+        let msg = String(e.message || e);
+        try {
+          const j = JSON.parse(msg);
+          if (j && j.error) msg = j.error;
+        } catch (err) {
+          /* plain */
+        }
+        setStatus(`خطأ الطابور: ${msg}`);
+      } finally {
+        addInFlight = false;
+        if (btn) btn.disabled = false;
       }
     });
 

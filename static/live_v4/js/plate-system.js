@@ -301,7 +301,7 @@
    */
   function buildMiniPlate(state, opts) {
     const type = PLATE_IMAGES[state?.plate_type] ? state.plate_type : "dubai";
-    const widthPx = Math.max(96, Number(opts?.widthPx) || 152);
+    const widthPx = Math.max(96, Number(opts?.widthPx) || 168);
     const aspect = PLATE_ASPECT[type] || 4.729;
     const scale = widthPx / 760;
 
