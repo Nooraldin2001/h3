@@ -314,6 +314,12 @@ def _timer_display_remaining_seconds(ends_at, now=None):
 
 
 def _serialize_live_session(session, *, include_operator_token=False, queue_page=1, queue_page_size=15):
+	"""Serialize live session for clients.
+
+	``include_operator_token`` must stay False for all API JSON responses.
+	Admin/operator UIs receive the token only via dedicated page context
+	(control panel) or after proving ``?op=`` on the display page template.
+	"""
 	new_style = normalize_new_style(session.new_style if isinstance(session.new_style, dict) else {})
 	paused_rem = new_style.get("timer_paused_remaining")
 	remaining = 0
@@ -345,6 +351,11 @@ def _serialize_live_session(session, *, include_operator_token=False, queue_page
 			active_sold = bool(session.active_queue_entry.is_sold)
 		except LiveAuctionQueueEntry.DoesNotExist:
 			active_sold = False
+
+	# Keep imprint visual in sync with persisted sale on GET/refresh (no event bump).
+	if isinstance(new_style, dict):
+		new_style = dict(new_style)
+		new_style["sold_imprint_active"] = bool(active_sold)
 
 	payload = {
 		"plate_type": session.plate_type,
@@ -598,8 +609,10 @@ def live_control_v4(request):
 		"token": str(token),
 		"display_url": display_url,
 		"operator_display_url": operator_display_url,
+		# API-shaped state never carries operator_token; Admin gets it only via
+		# dedicated page context (operator_display_url / template operatorToken).
 		"state_json": json.dumps(
-			_serialize_live_session(session, include_operator_token=True)
+			_serialize_live_session(session, include_operator_token=False)
 		),
 		"state_api_url": reverse("live_state_api"),
 		"queue_api_url": reverse("live_queue_api"),
@@ -620,11 +633,12 @@ def live_display_v4(request, token):
 	# Public OBS URL (no ?op=): always read-only — even if admin is logged in.
 	# Interactive chrome requires explicit ?op=<operator_token>.
 	can_operate = bool(op and str(op) == str(session.operator_token))
-	include_op = can_operate
 	context = {
 		"token": str(session.display_token),
+		# Never embed operator_token inside state_json (poll/API shape).
+		# Interactive pages receive it only via dedicated template field after ?op=.
 		"state_json": json.dumps(
-			_serialize_live_session(session, include_operator_token=include_op)
+			_serialize_live_session(session, include_operator_token=False)
 		),
 		"state_api_url": reverse("live_state_api"),
 		"queue_api_url": reverse("live_queue_api"),
@@ -653,14 +667,12 @@ def live_state_api(request):
 			q_size = int(request.GET.get("queue_page_size") or 15)
 		except (TypeError, ValueError):
 			q_size = 15
-		include_op = bool(
-			request.user.is_authenticated
-			and request.user.is_superuser
-		) or bool(_parse_operator_token(request))
+		# Never serialize operator_token on state GET — not for public OBS,
+		# Admin cookies, or ?op= polls. Token stays in Admin page context / ?op= URL.
 		return JsonResponse(
 			_serialize_live_session(
 				session,
-				include_operator_token=include_op,
+				include_operator_token=False,
 				queue_page=q_page,
 				queue_page_size=q_size,
 			)
@@ -860,7 +872,15 @@ def live_state_api(request):
 			reset_aging_clock(ns)
 			bump_event(ns, "aging_reset_event_id")
 			ensure_aging_started(ns, session, force_now=True)
-			ns["sold_imprint_active"] = False
+			# Stamp follows the active queue entry's persisted sale — never clear
+			# blindly after select/navigate (would hide SOLD on redisplay).
+			active_sold_now = False
+			if session.active_queue_entry_id:
+				try:
+					active_sold_now = bool(session.active_queue_entry.is_sold)
+				except LiveAuctionQueueEntry.DoesNotExist:
+					active_sold_now = False
+			ns["sold_imprint_active"] = active_sold_now
 		if want_sold:
 			ns["sold_imprint_active"] = True
 		if want_unsold:
@@ -892,11 +912,8 @@ def live_state_api(request):
 
 		session.save()
 
-	include_op = bool(
-		request.user.is_authenticated and request.user.is_superuser
-	) or bool(_parse_operator_token(request, data))
 	return JsonResponse(
-		_serialize_live_session(session, include_operator_token=include_op)
+		_serialize_live_session(session, include_operator_token=False)
 	)
 
 
@@ -954,7 +971,7 @@ def live_queue_api(request):
 				entry, serr = queue_services.select_entry(session, eid)
 				if serr:
 					return JsonResponse({"error": serr}, status=400)
-				payload = _serialize_live_session(session, include_operator_token=True)
+				payload = _serialize_live_session(session, include_operator_token=False)
 				return JsonResponse(payload)
 			if action in ("navigate", "next", "prev", "previous"):
 				direction = data.get("direction") or action
@@ -964,7 +981,7 @@ def live_queue_api(request):
 				if nerr and not entry:
 					return JsonResponse({"error": nerr}, status=400)
 				return JsonResponse(
-					_serialize_live_session(session, include_operator_token=True)
+					_serialize_live_session(session, include_operator_token=False)
 				)
 			if action in ("sold", "unsold", "set_sold"):
 				sold = action == "sold" or (
@@ -1001,7 +1018,7 @@ def live_queue_api(request):
 						update_fields=["sold_event_id", "sold_event_at", "new_style", "updated_at"]
 					)
 				return JsonResponse(
-					_serialize_live_session(session, include_operator_token=True)
+					_serialize_live_session(session, include_operator_token=False)
 				)
 			return JsonResponse({"error": "Unknown action"}, status=400)
 
@@ -1017,7 +1034,7 @@ def live_queue_api(request):
 				{
 					"entry": queue_services.serialize_entry(entry, session.active_queue_entry_id),
 					"queue": queue_services.serialize_queue(session),
-					"state": _serialize_live_session(session, include_operator_token=True),
+					"state": _serialize_live_session(session, include_operator_token=False),
 				}
 			)
 

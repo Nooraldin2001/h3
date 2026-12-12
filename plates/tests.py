@@ -1277,6 +1277,11 @@ class LiveV4QueueAndInteractiveTests(TestCase):
         op_resp = self.client.get(op_url)
         self.assertContains(op_resp, "canOperate: true")
         self.assertContains(op_resp, "interactive-controls.js")
+        # Page may embed token for JS after ?op=, but initialState JSON must not
+        self.assertNotIn(
+            f'"operator_token": "{self.session.operator_token}"',
+            op_resp.content.decode("utf-8"),
+        )
 
     def test_logged_in_superuser_public_url_still_readonly_without_op(self):
         """OBS/public URL must not expose operator chrome just because admin is logged in."""
@@ -1285,6 +1290,90 @@ class LiveV4QueueAndInteractiveTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "canOperate: false")
         self.assertNotContains(resp, str(self.session.operator_token))
+
+    def test_state_get_never_leaks_operator_token(self):
+        """State GET must omit operator_token for public, Admin cookie, and ?op= polls."""
+        op = str(self.session.operator_token)
+        token = str(self.session.display_token)
+
+        self.client.logout()
+        public = self.client.get(reverse("live_state_api"), {"token": token})
+        self.assertEqual(public.status_code, 200)
+        self.assertNotIn("operator_token", public.json())
+
+        # Authenticated Admin cookie must not leak token via state GET
+        self.client.force_login(self.user)
+        admin_get = self.client.get(reverse("live_state_api"), {"token": token})
+        self.assertEqual(admin_get.status_code, 200)
+        self.assertNotIn("operator_token", admin_get.json())
+        admin_plain = self.client.get(reverse("live_state_api"))
+        self.assertEqual(admin_plain.status_code, 200)
+        self.assertNotIn("operator_token", admin_plain.json())
+
+        # Explicit operator token auth still must not echo token in JSON
+        self.client.logout()
+        op_get = self.client.get(
+            reverse("live_state_api"),
+            {"token": token, "op": op},
+        )
+        self.assertEqual(op_get.status_code, 200)
+        self.assertNotIn("operator_token", op_get.json())
+
+        # PATCH / queue select responses also omit token
+        self.client.force_login(self.user)
+        patched = self._patch({"min_timer": True})
+        self.assertEqual(patched.status_code, 200)
+        self.assertNotIn("operator_token", patched.json())
+        added = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps(
+                {"action": "add", "plate_type": "dubai", "code": "Z", "number": "9"}
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(added.status_code, 201)
+        self.assertNotIn("operator_token", added.json())
+        eid = added.json()["entry"]["id"]
+        selected = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps({"action": "select", "id": eid}),
+            content_type="application/json",
+        )
+        self.assertEqual(selected.status_code, 200)
+        self.assertNotIn("operator_token", selected.json())
+
+    def test_admin_control_exposes_operator_url_but_state_json_does_not(self):
+        """Admin-only control page may show operator URL; embedded state_json must not."""
+        self.client.force_login(self.user)
+        resp = self.client.get(reverse("live_control_v4"))
+        self.assertEqual(resp.status_code, 200)
+        op = str(self.session.operator_token)
+        body = resp.content.decode("utf-8")
+        self.assertIn(f"?op={op}", body)
+        self.assertIn("operatorDisplayUrl", body)
+        # Dedicated template field is allowed; serialized initialState must not
+        self.assertNotIn(f'"operator_token": "{op}"', body)
+        self.assertIn("فتح شاشة البث", body)
+        self.assertIn("operatorToken:", body)
+
+    def test_unauthorized_queue_mutation_still_forbidden(self):
+        self.client.logout()
+        bad = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps(
+                {"action": "add", "plate_type": "dubai", "code": "X", "number": "1"}
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(bad.status_code, 403)
+        # Display token alone cannot mutate
+        tok = str(self.session.display_token)
+        still_bad = self.client.patch(
+            reverse("live_state_api") + f"?token={tok}",
+            data=json.dumps({"min_timer": True}),
+            content_type="application/json",
+        )
+        self.assertEqual(still_bad.status_code, 403)
 
     def test_edit_active_queue_conflict(self):
         a = self.client.post(
@@ -1367,6 +1456,19 @@ class LiveV4QueueAndInteractiveTests(TestCase):
         self.assertIn("placeChromeAroundPlate", js)
         self.assertIn("buildMiniPlate", js)
         self.assertIn("v4-queue-add", js)
+        self.assertNotIn("v4-btn-add", js)
+        self.assertNotIn("v4-act-add", js)
+        self.assertIn("v4-edit-add", js)
+        self.assertIn("حفظ التعديلات", js)
+        self.assertIn("إضافة للقائمة", js)
+        sc = (root / "static" / "live_v4" / "js" / "state-controller.js").read_text(
+            encoding="utf-8"
+        )
+        bc = (root / "static" / "live_v4" / "js" / "broadcast.js").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("active_queue_entry_sold", sc)
+        self.assertIn("plateIsSold", bc)
         self.assertIn("v4-q-del", js)
         self.assertIn("v4-q-available", js)
         self.assertIn('mode: "add"', js)
@@ -1467,6 +1569,184 @@ class LiveV4QueueAndInteractiveTests(TestCase):
         )
         self.assertEqual(ok.status_code, 201)
         self.assertFalse(ok.json()["entry"]["is_sold"])
+
+    def test_select_sold_plate_restores_imprint_without_new_sale_event(self):
+        from .models import LiveAuctionQueueEntry
+
+        a = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps(
+                {"action": "add", "plate_type": "dubai", "code": "AA", "number": "1111"}
+            ),
+            content_type="application/json",
+        ).json()["entry"]["id"]
+        b = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps(
+                {"action": "add", "plate_type": "dubai", "code": "BB", "number": "2222"}
+            ),
+            content_type="application/json",
+        ).json()["entry"]["id"]
+        self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps({"action": "select", "id": a}),
+            content_type="application/json",
+        )
+        sold = self._patch({"trigger_sold": True, "sold_style": "fireworks"})
+        self.assertEqual(sold.status_code, 200)
+        event_id = sold.json()["sold_event_id"]
+        entry_a = LiveAuctionQueueEntry.objects.get(pk=a)
+        sold_at = entry_a.sold_at
+        self.assertTrue(entry_a.is_sold)
+
+        # Switch away to AVAILABLE — stamp must clear; prior plate stays sold
+        away = self._patch({"queue_select_id": b})
+        self.assertEqual(away.status_code, 200)
+        self.assertFalse(away.json()["new_style"]["sold_imprint_active"])
+        self.assertFalse(away.json()["active_queue_entry_sold"])
+        self.assertEqual(away.json()["sold_event_id"], event_id)
+        entry_a.refresh_from_db()
+        self.assertTrue(entry_a.is_sold)
+        self.assertEqual(entry_a.sold_at, sold_at)
+
+        # Return to sold plate — stamp restores, no new sale event / sold_at change
+        back = self._patch({"queue_select_id": a})
+        self.assertEqual(back.status_code, 200)
+        body = back.json()
+        self.assertTrue(body["new_style"]["sold_imprint_active"])
+        self.assertTrue(body["active_queue_entry_sold"])
+        self.assertEqual(body["sold_event_id"], event_id)
+        entry_a.refresh_from_db()
+        self.assertTrue(entry_a.is_sold)
+        self.assertEqual(entry_a.sold_at, sold_at)
+
+        # GET/OBS refresh also reports imprint without write
+        self.client.logout()
+        token = self.session.display_token
+        obs = self.client.get(reverse("live_state_api"), {"token": str(token)})
+        self.assertEqual(obs.status_code, 200)
+        self.assertTrue(obs.json()["new_style"]["sold_imprint_active"])
+        self.assertTrue(obs.json()["active_queue_entry_sold"])
+
+    def test_sold_stamp_follows_active_plate_across_sold_and_available(self):
+        from .models import LiveAuctionQueueEntry
+
+        a = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps(
+                {"action": "add", "plate_type": "dubai", "code": "AA", "number": "7778"}
+            ),
+            content_type="application/json",
+        ).json()["entry"]["id"]
+        b = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps(
+                {"action": "add", "plate_type": "dubai", "code": "AA", "number": "1000"}
+            ),
+            content_type="application/json",
+        ).json()["entry"]["id"]
+        c = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps(
+                {"action": "add", "plate_type": "dubai", "code": "CC", "number": "3333"}
+            ),
+            content_type="application/json",
+        ).json()["entry"]["id"]
+
+        self._patch({"queue_select_id": a})
+        sold_a = self._patch({"trigger_sold": True, "sold_style": "fireworks"})
+        event_id = sold_a.json()["sold_event_id"]
+        self.assertTrue(sold_a.json()["active_queue_entry_sold"])
+
+        # AVAILABLE next — stamp off
+        to_b = self._patch({"queue_select_id": b})
+        self.assertFalse(to_b.json()["active_queue_entry_sold"])
+        self.assertFalse(to_b.json()["new_style"]["sold_imprint_active"])
+        self.assertEqual(to_b.json()["number"], "1000")
+        self.assertTrue(LiveAuctionQueueEntry.objects.get(pk=a).is_sold)
+
+        # Mark C sold, then A sold → B available → A sold again
+        self._patch({"queue_select_id": c})
+        sold_c = self._patch({"trigger_sold": True, "sold_style": "fireworks"})
+        self.assertTrue(sold_c.json()["active_queue_entry_sold"])
+        event_after_c = sold_c.json()["sold_event_id"]
+        self.assertGreater(event_after_c, event_id)
+
+        # SOLD → another SOLD: stamp stays for newly selected sold plate
+        to_a_sold = self._patch({"queue_select_id": a})
+        self.assertTrue(to_a_sold.json()["active_queue_entry_sold"])
+        self.assertTrue(to_a_sold.json()["new_style"]["sold_imprint_active"])
+        self.assertEqual(to_a_sold.json()["sold_event_id"], event_after_c)
+
+        # UNSOLD clears stamp + DB
+        unsold = self._patch({"cancel_sold": True, "clear_sold": True})
+        self.assertFalse(unsold.json()["active_queue_entry_sold"])
+        self.assertFalse(unsold.json()["new_style"]["sold_imprint_active"])
+        self.assertFalse(LiveAuctionQueueEntry.objects.get(pk=a).is_sold)
+
+        # Edit sold plate C — preserve sale, no new event
+        self._patch({"queue_select_id": c})
+        before = LiveAuctionQueueEntry.objects.get(pk=c)
+        self.assertTrue(before.is_sold)
+        sold_at = before.sold_at
+        edit = self._patch(
+            {
+                "edit_active_queue": {
+                    "entry_id": c,
+                    "plate_type": "dubai",
+                    "code": "CC",
+                    "number": "3333",
+                }
+            }
+        )
+        self.assertEqual(edit.status_code, 200)
+        self.assertTrue(edit.json()["active_queue_entry_sold"])
+        self.assertEqual(edit.json()["sold_event_id"], event_after_c)
+        before.refresh_from_db()
+        self.assertTrue(before.is_sold)
+        self.assertEqual(before.sold_at, sold_at)
+
+        # New add defaults AVAILABLE
+        add = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps(
+                {"action": "add", "plate_type": "dubai", "code": "DD", "number": "4444"}
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(add.status_code, 201)
+        self.assertFalse(add.json()["entry"]["is_sold"])
+
+    def test_v4_display_title_is_auction_plates(self):
+        url = reverse("live_display_v4", kwargs={"token": self.session.display_token})
+        resp = self.client.get(url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "AUCTION")
+        self.assertContains(resp, "PLATES")
+        self.assertContains(resp, 'aria-label="Auction Plates"')
+        self.assertNotContains(resp, '<span class="brand-h2">H2</span>')
+
+    def test_mini_plate_ltr_isolation_and_scaled_radius(self):
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        js = (root / "static" / "live_v4" / "js" / "plate-system.js").read_text(
+            encoding="utf-8"
+        )
+        css = (root / "static" / "live_v4" / "css" / "broadcast.css").read_text(
+            encoding="utf-8"
+        )
+        ic = (
+            root / "static" / "live_v4" / "js" / "interactive-controls.js"
+        ).read_text(encoding="utf-8")
+        self.assertIn('setAttribute("dir", "ltr")', js)
+        self.assertIn("PLATE_RADIUS_PX", js)
+        self.assertIn("borderRadius", js)
+        self.assertIn("direction: ltr", css)
+        self.assertIn("unicode-bidi: isolate", css)
+        self.assertNotIn("v4-btn-add", ic)
+        self.assertIn("v4-edit-add", ic)
+        self.assertIn('mode: "add"', ic)
 
     def test_state_persists_queue_across_get(self):
         self.client.post(

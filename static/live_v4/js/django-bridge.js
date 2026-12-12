@@ -318,12 +318,17 @@
   }
 
   async function sendQueue(method, payload) {
-    const url = cfg.queueUrl || "/live/api/queue/";
+    let url = cfg.queueUrl || "/live/api/queue/";
+    // Operator display: include op= on URL as well as body/header (CSRF + auth resilience)
+    if (cfg.operatorToken && MODE === "display") {
+      url += (url.includes("?") ? "&" : "?") + `op=${encodeURIComponent(cfg.operatorToken)}`;
+    }
     const token = csrfToken();
     if (!token && (method || "POST") !== "GET") {
       // Ensure CSRF cookie exists (control/display already set it; recover if missing)
       try {
-        await fetch(url + (url.includes("?") ? "&" : "?") + "page=1", {
+        const probe = url + (url.includes("?") ? "&" : "?") + "page=1";
+        await fetch(probe, {
           credentials: "same-origin",
           headers: { Accept: "application/json" },
           cache: "no-store",
@@ -332,12 +337,16 @@
         /* ignore */
       }
     }
+    const csrf = csrfToken();
+    if (!csrf && (method || "POST") !== "GET") {
+      throw new Error("انتهت صلاحية الحماية (CSRF). حدّث الصفحة وحاول مرة أخرى.");
+    }
     const res = await fetch(url, {
       method: method || "POST",
       credentials: "same-origin",
       headers: authHeaders({
         "Content-Type": "application/json",
-        "X-CSRFToken": csrfToken(),
+        "X-CSRFToken": csrf,
       }),
       body: JSON.stringify(withOperator(payload)),
     });

@@ -189,10 +189,11 @@ def select_entry(session: LiveBroadcastSession, entry_id: int) -> tuple[LiveAuct
 	except LiveAuctionQueueEntry.DoesNotExist:
 		return None, "Entry not found"
 	apply_entry_to_session(session, entry)
-	# Clear sold imprint when switching lots (visual); sale flag stays on entries
+	# Quiet visual restore: stamp follows persisted entry.is_sold.
+	# Do NOT bump sold_event_id — redisplay must not replay fireworks / sale FX.
 	ns = session.new_style if isinstance(session.new_style, dict) else {}
 	ns = dict(ns)
-	ns["sold_imprint_active"] = False
+	ns["sold_imprint_active"] = bool(entry.is_sold)
 	session.new_style = ns
 	session.save(
 		update_fields=[

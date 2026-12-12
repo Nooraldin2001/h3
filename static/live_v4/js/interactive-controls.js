@@ -264,7 +264,7 @@
         <button type="button" class="v4-queue-close" id="v4-queue-close" aria-label="Close">×</button>
       </div>
       <div class="v4-queue-body">
-        <div class="v4-queue-grid" id="v4-queue-grid" dir="rtl"></div>
+        <div class="v4-queue-grid" id="v4-queue-grid"></div>
       </div>
       <div class="v4-queue-pager">
         <button type="button" id="v4-queue-prev" aria-label="Previous page">‹</button>
@@ -314,7 +314,8 @@
         </div>
         <div class="v4-dialog-actions">
           <button type="button" id="v4-edit-cancel">إلغاء</button>
-          <button type="button" class="primary" id="v4-edit-save">حفظ</button>
+          <button type="button" id="v4-edit-add" class="v4-edit-add">إضافة للقائمة</button>
+          <button type="button" class="primary" id="v4-edit-save">حفظ التعديلات</button>
         </div>
       </div>
     `;
@@ -352,7 +353,7 @@
       if (!canAction()) return;
       lockAction();
       const st = global.H2V4State?.getState?.() || {};
-      const sold = !!(st.new_style && st.new_style.sold_imprint_active) || !!st.active_queue_entry_sold;
+      const sold = plateIsSold(st);
       try {
         const next = sold
           ? await patch({ cancel_sold: true, clear_sold: true })
@@ -403,7 +404,8 @@
 
     document.getElementById("v4-edit-cancel")?.addEventListener("click", closeEditor);
     document.getElementById("v4-edit-x")?.addEventListener("click", closeEditor);
-    document.getElementById("v4-edit-save")?.addEventListener("click", saveEditor);
+    document.getElementById("v4-edit-save")?.addEventListener("click", () => saveEditor("save"));
+    document.getElementById("v4-edit-add")?.addEventListener("click", () => saveEditor("add"));
     dialog.addEventListener("click", (ev) => {
       if (ev.target === dialog) closeEditor();
     });
@@ -422,12 +424,18 @@
     });
   }
 
+  function plateIsSold(server) {
+    if (!server) return false;
+    if (server.active_queue_entry_id != null && server.active_queue_entry_id !== "") {
+      return !!server.active_queue_entry_sold;
+    }
+    return !!(server.new_style && server.new_style.sold_imprint_active);
+  }
+
   function syncSoldButton(server) {
     const btn = document.getElementById("v4-btn-sold");
     if (!btn || !server) return;
-    const sold =
-      !!(server.new_style && server.new_style.sold_imprint_active) ||
-      !!server.active_queue_entry_sold;
+    const sold = plateIsSold(server);
     btn.textContent = sold ? "UNSOLD" : "SOLD";
     btn.classList.toggle("is-sold", sold);
   }
@@ -577,6 +585,29 @@
     }
   }
 
+  function setEditorActionVisibility(mode) {
+    const saveBtn = document.getElementById("v4-edit-save");
+    const addBtn = document.getElementById("v4-edit-add");
+    if (mode === "add") {
+      // LIST + : create only
+      if (saveBtn) saveBtn.hidden = true;
+      if (addBtn) {
+        addBtn.hidden = false;
+        addBtn.classList.add("primary");
+      }
+    } else {
+      // Main plate popup: Save Changes + Add to LIST
+      if (saveBtn) {
+        saveBtn.hidden = false;
+        saveBtn.classList.add("primary");
+      }
+      if (addBtn) {
+        addBtn.hidden = false;
+        addBtn.classList.remove("primary");
+      }
+    }
+  }
+
   function openEditor(opts) {
     const mode = opts && opts.mode === "add" ? "add" : "edit";
     const st = global.H2V4State?.getState?.() || cfg.initialState || {};
@@ -599,6 +630,7 @@
       document.getElementById("v4-edit-phone").value = st.phone_number || "";
       dlg.dataset.entryId = st.active_queue_entry_id || "";
     }
+    setEditorActionVisibility(mode);
     const err = document.getElementById("v4-edit-error");
     if (err) {
       err.hidden = true;
@@ -615,54 +647,75 @@
     }, 40);
   }
 
+  function setEditorBusy(busy) {
+    const saveBtn = document.getElementById("v4-edit-save");
+    const addBtn = document.getElementById("v4-edit-add");
+    if (saveBtn) saveBtn.disabled = !!busy;
+    if (addBtn) addBtn.disabled = !!busy;
+  }
+
   function closeEditor() {
     const dlg = document.getElementById("v4-plate-edit");
     if (dlg) dlg.hidden = true;
     dialogOpen = !document.getElementById("v4-queue-panel")?.hidden;
     saveInFlight = false;
-    const saveBtn = document.getElementById("v4-edit-save");
-    if (saveBtn) saveBtn.disabled = false;
+    setEditorBusy(false);
   }
 
-  async function saveEditor() {
-    if (saveInFlight) return;
-    const dlg = document.getElementById("v4-plate-edit");
-    const err = document.getElementById("v4-edit-error");
-    const mode = dlg?.dataset.mode || "edit";
-    const plate_type = document.getElementById("v4-edit-type").value;
-    const code = document.getElementById("v4-edit-code").value.trim();
-    const number = document.getElementById("v4-edit-number").value.trim();
-    const phone_number = document.getElementById("v4-edit-phone").value.trim();
-    const entry_id = dlg?.dataset.entryId ? Number(dlg.dataset.entryId) : null;
-    const saveBtn = document.getElementById("v4-edit-save");
+  function readEditorFields() {
+    return {
+      plate_type: document.getElementById("v4-edit-type").value,
+      code: document.getElementById("v4-edit-code").value.trim(),
+      number: document.getElementById("v4-edit-number").value.trim(),
+      phone_number: document.getElementById("v4-edit-phone").value.trim(),
+    };
+  }
 
-    if (!number && plate_type !== "du" && plate_type !== "etisalat") {
+  function validateEditorFields(fields, err) {
+    if (!fields.number && fields.plate_type !== "du" && fields.plate_type !== "etisalat") {
       if (err) {
         err.hidden = false;
         err.textContent = "رقم اللوحة مطلوب";
       }
-      return;
+      return false;
     }
-    if ((plate_type === "du" || plate_type === "etisalat") && !phone_number && !number) {
+    if (
+      (fields.plate_type === "du" || fields.plate_type === "etisalat") &&
+      !fields.phone_number &&
+      !fields.number
+    ) {
       if (err) {
         err.hidden = false;
         err.textContent = "رقم الهاتف مطلوب";
       }
-      return;
+      return false;
     }
+    return true;
+  }
+
+  async function saveEditor(action) {
+    if (saveInFlight) return;
+    const dlg = document.getElementById("v4-plate-edit");
+    const err = document.getElementById("v4-edit-error");
+    const mode = dlg?.dataset.mode || "edit";
+    const intent = action === "add" || mode === "add" ? "add" : "save";
+    const fields = readEditorFields();
+    const entry_id = dlg?.dataset.entryId ? Number(dlg.dataset.entryId) : null;
+
+    if (!validateEditorFields(fields, err)) return;
 
     saveInFlight = true;
-    if (saveBtn) saveBtn.disabled = true;
+    setEditorBusy(true);
     lockAction();
     try {
-      if (mode === "add") {
-        // Create only — must not mark sold
+      if (intent === "add") {
+        // Create only — never marks sold
         await queueAction({
           action: "add",
-          plate_type,
-          code,
-          number,
-          phone_number,
+          plate_type: fields.plate_type,
+          code: fields.code,
+          number: fields.number,
+          phone_number: fields.phone_number,
         });
         closeEditor();
         if (!document.getElementById("v4-queue-panel")?.hidden) {
@@ -674,15 +727,15 @@
         await patch({
           edit_active_queue: {
             entry_id: entry_id || undefined,
-            plate_type,
-            code,
-            number,
-            phone_number,
+            plate_type: fields.plate_type,
+            code: fields.code,
+            number: fields.number,
+            phone_number: fields.phone_number,
           },
-          plate_type,
-          code,
-          number,
-          phone_number,
+          plate_type: fields.plate_type,
+          code: fields.code,
+          number: fields.number,
+          phone_number: fields.phone_number,
         });
         closeEditor();
       }
@@ -694,7 +747,7 @@
       // Keep dialog open on failure
     } finally {
       saveInFlight = false;
-      if (saveBtn) saveBtn.disabled = false;
+      setEditorBusy(false);
     }
   }
 

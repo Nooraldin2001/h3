@@ -751,7 +751,12 @@
 
   function csrfToken() {
     const m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
-    return m ? decodeURIComponent(m[1]) : "";
+    if (m) return decodeURIComponent(m[1]);
+    const inp = document.querySelector("input[name=csrfmiddlewaretoken]");
+    if (inp && inp.value) return inp.value;
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    if (meta && meta.content) return meta.content;
+    return "";
   }
 
   function paintQueue(queue) {

@@ -136,7 +136,7 @@ html, body {
 }
 
 .brand-h2 {
-  font-size: 58px;
+  font-size: 44px;
   background: linear-gradient(180deg, #fff4c8 0%, #d4af37 48%, #7a5a12 100%);
   -webkit-background-clip: text;
   background-clip: text;
@@ -144,7 +144,7 @@ html, body {
 }
 
 .brand-name {
-  font-size: 40px;
+  font-size: 36px;
   font-weight: 600;
   background: linear-gradient(180deg, #f7e7a8 0%, #c9a535 55%, #7d5f14 100%);
   -webkit-background-clip: text;
@@ -575,7 +575,7 @@ html, body {
   justify-content: center;
   gap: 0;
   padding: 22px 8px 10px;
-  border-radius: 12px;
+  border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.05);
   color: inherit;
@@ -583,6 +583,8 @@ html, body {
   font-family: "Cairo", sans-serif;
   min-height: 70px;
   touch-action: manipulation;
+  direction: ltr; /* cell chrome LTR; LIST panel stays RTL for Arabic chrome */
+  unicode-bidi: isolate;
 }
 .v4-queue-cell.is-active {
   border-color: rgba(255, 210, 90, 0.9);
@@ -664,13 +666,25 @@ html, body {
   max-width: 100%;
   filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.35));
   pointer-events: none;
+  /* Isolate from LIST RTL so plate art/code/number stay LTR like the main plate */
+  direction: ltr;
+  unicode-bidi: isolate;
+  transform: none;
 }
 .v4-mini-shell {
   width: 100%;
   height: 100%;
+  /* Radii set inline from buildMiniPlate (scaled from main plate) */
+  overflow: hidden;
+  background: transparent;
+}
+.v4-mini-plate .plate-art {
+  border-radius: inherit;
 }
 .v4-mini-plate .plate-overlay {
   letter-spacing: 0.02em;
+  direction: ltr;
+  unicode-bidi: isolate;
 }
 .v4-mini-plate .plate-number.has-glyphs {
   gap: 0.04em;
@@ -783,6 +797,7 @@ html, body {
 .v4-dialog-actions {
   flex: 0 0 auto;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   justify-content: flex-start;
   padding: 10px 12px 12px;
@@ -799,14 +814,22 @@ html, body {
   cursor: pointer;
   font-family: inherit;
   touch-action: manipulation;
+  flex: 1 1 auto;
 }
 .v4-dialog-actions button.primary {
   background: #2d6cdf;
   border-color: #2d6cdf;
 }
+.v4-dialog-actions button.v4-edit-add:not(.primary) {
+  background: rgba(45, 108, 223, 0.35);
+  border-color: rgba(120, 170, 255, 0.55);
+}
 .v4-dialog-actions button:disabled {
   opacity: 0.55;
   cursor: default;
+}
+.v4-dialog-actions button[hidden] {
+  display: none !important;
 }
 .v4-dialog-error { color: #ff9b9b; margin: 0; font-size: 0.85rem; }
 

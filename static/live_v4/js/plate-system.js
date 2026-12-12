@@ -287,6 +287,20 @@
     };
   }
 
+  /** Main-plate shell corner radii at 760px width — scaled for miniatures. */
+  const PLATE_RADIUS_PX = {
+    dubai: 18,
+    dubai_yellow: 18,
+    abudhabi: 24,
+    ajman: 24,
+    sharjah: 24,
+    fujairah: 24,
+    rasalkhimma: 24,
+    ummalquain: 24,
+    du: 52,
+    etisalat: 40,
+  };
+
   /**
    * Build a miniature plate DOM for LIST queue cards (reuses art + glyph rules).
    * @param {object} state { plate_type, code, number, phone_number }
@@ -297,20 +311,26 @@
     const widthPx = Math.max(96, Number(opts?.widthPx) || 168);
     const aspect = PLATE_ASPECT[type] || 4.729;
     const scale = widthPx / 760;
+    const radiusPx = Math.max(2, Math.round((PLATE_RADIUS_PX[type] || 8) * scale));
 
     const root = document.createElement("div");
     root.className = "v4-mini-plate";
+    root.setAttribute("dir", "ltr");
     root.style.width = `${widthPx}px`;
     root.style.aspectRatio = `${aspect} / 1`;
+    root.style.direction = "ltr";
 
     const shell = document.createElement("div");
     shell.className = `plate-shell plate-type-${classNameFor(type)} v4-mini-shell`;
+    shell.style.borderRadius = `${radiusPx}px`;
+    shell.setAttribute("dir", "ltr");
 
     const art = document.createElement("img");
     art.className = "plate-art";
     art.src = PLATE_IMAGES[type];
     art.alt = "";
     art.draggable = false;
+    art.style.borderRadius = `${radiusPx}px`;
     shell.appendChild(art);
 
     const geo = getGeometry(type);
