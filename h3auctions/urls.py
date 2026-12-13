@@ -29,7 +29,6 @@ urlpatterns = [
 	path("live/api/state/", plate_views.live_state_api, name="live_state_api"),
 	path("live/api/queue/", plate_views.live_queue_api, name="live_queue_api"),
 	path("live/api/logo/", plate_views.live_logo_upload, name="live_logo_upload"),
-	path("live/api/debug-log/", plate_views.live_debug_log_api, name="live_debug_log_api"),
 ]
 
 urlpatterns += i18n_patterns(

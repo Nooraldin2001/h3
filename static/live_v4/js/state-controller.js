@@ -252,25 +252,6 @@
     keys.forEach((k) => {
       if (partial[k] !== undefined) state[k] = partial[k];
     });
-    // #region agent log
-    if (partial.active_queue_entry_sold !== undefined || partial.active_queue_entry_id !== undefined) {
-      try {
-        global.H2V4AgentLog && global.H2V4AgentLog({
-          sessionId: "ddcc38",
-          runId: "post-fix",
-          hypothesisId: "A",
-          location: "state-controller.js:patch",
-          message: "queue sale fields applied",
-          data: {
-            activeId: state.active_queue_entry_id,
-            activeSold: !!state.active_queue_entry_sold,
-            imprint: !!(state.new_style && state.new_style.sold_imprint_active),
-          },
-          timestamp: Date.now(),
-        });
-      } catch (_e) {}
-    }
-    // #endregion
 
     let liveTextChanged = false;
     if (partial.live_text_line1 !== undefined) {
