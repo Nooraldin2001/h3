@@ -139,23 +139,23 @@
     if (!host) return;
     const plate = document.getElementById("plate");
     if (!plate) return;
-    const pr = plate.getBoundingClientRect();
-    const hr = host.getBoundingClientRect();
-    if (pr.width < 8 || pr.height < 8) return;
+    // Stage-local CSS px so chrome scales with #stage-scaler on tablet resize/zoom.
+    const box = global.H2V4Geom?.elementStageBox?.(plate);
+    if (!box || box.w < 8 || box.h < 8) return;
 
-    const plateLeft = pr.left - hr.left;
-    const plateTop = pr.top - hr.top;
-    const plateMidY = plateTop + pr.height / 2;
-    const plateCenterX = plateLeft + pr.width / 2;
+    const plateLeft = box.x;
+    const plateTop = box.y;
+    const plateMidY = plateTop + box.h / 2;
+    const plateCenterX = plateLeft + box.w / 2;
 
     if (actions) {
       actions.style.left = `${Math.round(plateCenterX)}px`;
-      actions.style.top = `${Math.round(plateTop + pr.height + 10)}px`;
+      actions.style.top = `${Math.round(plateTop + box.h + 14)}px`;
       actions.style.bottom = "auto";
       actions.style.transform = "translateX(-50%)";
     }
 
-    const navH = Math.max(56, Math.min(pr.height, Math.round(pr.height * 0.72)));
+    const navH = Math.max(56, Math.min(box.h, Math.round(box.h * 0.72)));
     const navTop = Math.round(plateMidY - navH / 2);
 
     if (leftNav) {
@@ -170,7 +170,7 @@
       rightNav.style.width = `${NAV_WIDTH_PX}px`;
       rightNav.style.height = `${navH}px`;
       rightNav.style.top = `${navTop}px`;
-      rightNav.style.left = `${Math.round(plateLeft + pr.width + NAV_GAP_PX)}px`;
+      rightNav.style.left = `${Math.round(plateLeft + box.w + NAV_GAP_PX)}px`;
       rightNav.style.right = "auto";
       rightNav.style.bottom = "auto";
     }
@@ -210,7 +210,12 @@
   }
 
   function mountChrome() {
-    const host = document.querySelector(".stage-scale") || document.body;
+    // Inside stage-scaler so MIN/SOLD/LIST + queue scale with the 1920×1080 stage.
+    const host =
+      document.getElementById("stage-scaler") ||
+      document.getElementById("stage") ||
+      document.querySelector(".stage-scale") ||
+      document.body;
     if (!host || host.querySelector(".v4-op-chrome")) return;
 
     const chrome = document.createElement("div");
