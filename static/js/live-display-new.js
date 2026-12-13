@@ -341,8 +341,6 @@
   let timerRafId = 0;
   let timerAnchor = null; // { endsAtMs, clientAtMs, startRemaining }
   let pollGeneration = 0;
-  const TIMER_DEBUG = /(?:\?|&)timer_debug=1(?:&|$)/.test(location.search || "");
-  const timerDebugSeq = [];
 
   function parseServerDate(iso) {
     if (!iso) return NaN;
@@ -410,22 +408,8 @@
     return raw;
   }
 
-  function ensureTimerDebugHud() {
-    if (!TIMER_DEBUG) return null;
-    let hud = document.getElementById("nld-timer-debug-hud");
-    if (!hud) {
-      hud = document.createElement("div");
-      hud.id = "nld-timer-debug-hud";
-      hud.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:99999;max-width:92vw;padding:8px 10px;border-radius:8px;background:rgba(0,0,0,.75);color:#0f0;font:12px/1.35 monospace;white-space:pre-wrap;pointer-events:none;";
-      document.body.appendChild(hud);
-    }
-    return hud;
-  }
-
   function renderTimer(source) {
     syncTimerAnchorFromState();
-    const parseOk = !state.timer_ends_at || Number.isFinite(parseServerDate(state.timer_ends_at));
-    const rawRemaining = computeTimerRemainingRaw();
     const remaining = computeTimerRemaining();
     state.timer_remaining_seconds = remaining;
     const total = Math.max(1, Number(state.timer_seconds) || 1);
@@ -433,26 +417,6 @@
     const urgent = active && remaining <= 10 && remaining > 0;
     const expired = active && remaining === 0;
     const progress = Math.max(0, Math.min(100, (remaining / total) * 100));
-
-    // #region agent log
-    if (remaining !== lastPaintedTimerSecond || source === "poll") {
-      const painted = els.timer ? els.timer.textContent : null;
-      const jumpedUp = lastPaintedTimerSecond != null && rawRemaining > lastPaintedTimerSecond;
-      const payload = {sessionId:'ddcc38',runId:'post-fix',hypothesisId:'F',location:'live-display-new.js:renderTimer',message:'timer paint',data:{active:active,rawRemaining:rawRemaining,remaining:remaining,jumpedUp:jumpedUp,clamped:rawRemaining!==remaining,parseOk:parseOk,hasAnchor:!!timerAnchor,anchorStart:timerAnchor&&timerAnchor.startRemaining,clockOffsetMs:clockOffsetMs,timerEndsAt:state.timer_ends_at||null,paintedBefore:painted,source:source||'renderAll',ua:navigator.userAgent.slice(0,80)},timestamp:Date.now()};
-      fetch('http://127.0.0.1:7650/ingest/6effd724-0433-4a9b-be69-34787675ecdc',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'ddcc38'},body:JSON.stringify(payload)}).catch(()=>{});
-      try {
-        (window.__timerDebugLogs = window.__timerDebugLogs || []).push(payload);
-        if (TIMER_DEBUG && remaining !== lastPaintedTimerSecond) {
-          timerDebugSeq.push(remaining);
-          if (timerDebugSeq.length > 24) timerDebugSeq.shift();
-          const hud = ensureTimerDebugHud();
-          if (hud) {
-            hud.textContent = "seq " + timerDebugSeq.join(">") + "\nparseOk=" + parseOk + " anchor=" + (!!timerAnchor) + " src=" + (source||"") + " jump=" + jumpedUp;
-          }
-        }
-      } catch (e) { /* ignore */ }
-    }
-    // #endregion
 
     if (els.timer) els.timer.textContent = formatTimer(remaining);
     if (els.timerProgress) els.timerProgress.style.width = `${progress}%`;
@@ -1267,9 +1231,6 @@
   }
 
   async function pollState() {
-    // #region agent log
-    const _pollStarted = Date.now();
-    // #endregion
     const gen = ++pollGeneration;
     try {
       const res = await fetch(`${API_URL}?token=${encodeURIComponent(TOKEN)}`, {
@@ -1282,23 +1243,11 @@
       if (gen !== pollGeneration) return;
       state = next;
       syncTimerAnchorFromState();
-      // #region agent log
-      (function () {
-        const endMs = parseServerDate(state.timer_ends_at);
-        const localFromEnds = Number.isFinite(endMs)
-          ? Math.max(0, Math.floor((endMs - Date.now()) / 1000))
-          : null;
-        fetch('http://127.0.0.1:7650/ingest/6effd724-0433-4a9b-be69-34787675ecdc',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'ddcc38'},body:JSON.stringify({sessionId:'ddcc38',runId:'post-fix',hypothesisId:'F',location:'live-display-new.js:pollState',message:'poll completed',data:{pollMs:Date.now()-_pollStarted,timerActive:!!state.timer_active,parseOk:Number.isFinite(endMs),hasAnchor:!!timerAnchor,localFromEndsAt:localFromEnds,serverNow:state.server_now||null,timerEndsAt:state.timer_ends_at||null,hasLocalTick:!!timerTickId},timestamp:Date.now()})}).catch(()=>{});
-      })();
-      // #endregion
       renderAll();
       handleSoldEvent();
       handleNewStyleEvents();
     } catch (err) {
       console.warn("Live display poll failed", err);
-      // #region agent log
-      fetch('http://127.0.0.1:7650/ingest/6effd724-0433-4a9b-be69-34787675ecdc',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'ddcc38'},body:JSON.stringify({sessionId:'ddcc38',runId:'post-fix',hypothesisId:'F',location:'live-display-new.js:pollState',message:'poll failed',data:{pollMs:Date.now()-_pollStarted,error:String(err&&err.message||err)},timestamp:Date.now()})}).catch(()=>{});
-      // #endregion
     }
   }
 
@@ -1539,27 +1488,5 @@
     }
     setInterval(pollState, 1000);
     startTimerTick();
-    // #region agent log
-    // Sample: painted second should match ends_at wall clock (lagSeconds ~= 0 after fix).
-    let _dbgLastPainted = null;
-    setInterval(() => {
-      if (!state || !state.timer_active || !state.timer_ends_at) return;
-      const endMs = Date.parse(state.timer_ends_at);
-      if (!Number.isFinite(endMs)) return;
-      const localFromEnds = Math.max(0, Math.floor((endMs - nowMs()) / 1000));
-      const painted = els.timer ? els.timer.textContent : null;
-      const paintedSec = (() => {
-        if (!painted || painted.indexOf(":") < 0) return null;
-        const parts = painted.split(":");
-        return (parseInt(parts[0], 10) || 0) * 60 + (parseInt(parts[1], 10) || 0);
-      })();
-      if (painted === _dbgLastPainted) return;
-      _dbgLastPainted = painted;
-      const lagSeconds = paintedSec == null ? null : paintedSec - localFromEnds;
-      const payload = {sessionId:'ddcc38',runId:'post-fix',hypothesisId:'A',location:'live-display-new.js:lagSampler',message:'between-poll sample',data:{painted:painted,paintedSec:paintedSec,localFromEndsAt:localFromEnds,lagSeconds:lagSeconds,hasLocalTick:!!timerTickId},timestamp:Date.now()};
-      fetch('http://127.0.0.1:7650/ingest/6effd724-0433-4a9b-be69-34787675ecdc',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'ddcc38'},body:JSON.stringify(payload)}).catch(()=>{});
-      try { (window.__timerDebugLogs = window.__timerDebugLogs || []).push(payload); } catch (e) { /* ignore */ }
-    }, 400);
-    // #endregion
   });
 })();
