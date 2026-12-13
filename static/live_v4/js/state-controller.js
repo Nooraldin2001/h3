@@ -47,6 +47,9 @@
       sold_event_id: 0,
       sold_style: "fireworks",
       sold_name: "",
+      // Queue sale flags — must stay in sync with Django PATCH/poll (see patch keys)
+      active_queue_entry_id: null,
+      active_queue_entry_sold: false,
       // Live screen text (between logo and timer) — plain text only
       live_text_line1: "",
       live_text_line2: "",
@@ -243,10 +246,31 @@
       "timer_seconds", "timer_remaining_seconds", "timer_active",
       "timer_ends_at", "timer_paused_remaining",
       "sold_event_id", "sold_style", "sold_name",
+      "active_queue_entry_id", "active_queue_entry_sold",
+      "queue",
     ];
     keys.forEach((k) => {
       if (partial[k] !== undefined) state[k] = partial[k];
     });
+    // #region agent log
+    if (partial.active_queue_entry_sold !== undefined || partial.active_queue_entry_id !== undefined) {
+      try {
+        global.H2V4AgentLog && global.H2V4AgentLog({
+          sessionId: "ddcc38",
+          runId: "post-fix",
+          hypothesisId: "A",
+          location: "state-controller.js:patch",
+          message: "queue sale fields applied",
+          data: {
+            activeId: state.active_queue_entry_id,
+            activeSold: !!state.active_queue_entry_sold,
+            imprint: !!(state.new_style && state.new_style.sold_imprint_active),
+          },
+          timestamp: Date.now(),
+        });
+      } catch (_e) {}
+    }
+    // #endregion
 
     let liveTextChanged = false;
     if (partial.live_text_line1 !== undefined) {
