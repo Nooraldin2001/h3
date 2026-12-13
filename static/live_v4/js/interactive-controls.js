@@ -350,18 +350,32 @@
 
     document.getElementById("v4-btn-sold")?.addEventListener("click", async (ev) => {
       ev.stopPropagation();
-      if (!canAction()) return;
+      if (!canAction()) {
+        // #region agent log
+        try{(global.H2V4AgentLog||window.H2V4AgentLog)&&(global.H2V4AgentLog||window.H2V4AgentLog)({sessionId:'ddcc38',runId:'pre-fix',hypothesisId:'D',location:'interactive-controls.js:sold-click',message:'sold click blocked by canAction',data:{dialogOpen:dialogOpen,actionLockUntil:actionLockUntil,now:Date.now()},timestamp:Date.now()});}catch(_e){}
+        // #endregion
+        return;
+      }
       lockAction();
       const st = global.H2V4State?.getState?.() || {};
       const sold = plateIsSold(st);
+      // #region agent log
+      try{(global.H2V4AgentLog||window.H2V4AgentLog)&&(global.H2V4AgentLog||window.H2V4AgentLog)({sessionId:'ddcc38',runId:'pre-fix',hypothesisId:'A',location:'interactive-controls.js:sold-click',message:'sold toggle click',data:{soldBefore:sold,btnText:document.getElementById('v4-btn-sold')?.textContent||null,imprint:!!(st.new_style&&st.new_style.sold_imprint_active),activeId:st.active_queue_entry_id||null,activeSold:!!st.active_queue_entry_sold,soldEventId:st.sold_event_id||0},timestamp:Date.now()});}catch(_e){}
+      // #endregion
       try {
         const next = sold
           ? await patch({ cancel_sold: true, clear_sold: true })
           : await patch({ trigger_sold: true, sold_style: "fireworks" });
+        // #region agent log
+        try{(global.H2V4AgentLog||window.H2V4AgentLog)&&(global.H2V4AgentLog||window.H2V4AgentLog)({sessionId:'ddcc38',runId:'pre-fix',hypothesisId:'A',location:'interactive-controls.js:sold-response',message:'sold toggle response',data:{action:sold?'unsold':'sold',imprint:!!(next&&next.new_style&&next.new_style.sold_imprint_active),activeId:next&&next.active_queue_entry_id||null,activeSold:!!(next&&next.active_queue_entry_sold),soldEventId:next&&next.sold_event_id||0,clearEvent:next&&next.new_style&&next.new_style.events&&next.new_style.events.sold_clear_event_id,plateIsSoldAfter:plateIsSold(next)},timestamp:Date.now()});}catch(_e){}
+        // #endregion
         syncSoldButton(next || global.H2V4State?.getState?.());
         if (!document.getElementById("v4-queue-panel")?.hidden) renderQueuePage();
       } catch (e) {
         console.warn("[H2V4 interactive] sold", e);
+        // #region agent log
+        try{(global.H2V4AgentLog||window.H2V4AgentLog)&&(global.H2V4AgentLog||window.H2V4AgentLog)({sessionId:'ddcc38',runId:'pre-fix',hypothesisId:'B',location:'interactive-controls.js:sold-error',message:'sold toggle failed',data:{action:sold?'unsold':'sold',error:parseErr(e)},timestamp:Date.now()});}catch(_e){}
+        // #endregion
         try {
           window.alert(parseErr(e));
         } catch (err) {
@@ -397,7 +411,15 @@
       if (isInteractiveTarget(ev.target) && ev.target !== plate && !ev.target.closest("#plate-shell")) {
         return;
       }
-      if (dialogOpen) return;
+      if (dialogOpen) {
+        // #region agent log
+        try{(global.H2V4AgentLog||window.H2V4AgentLog)&&(global.H2V4AgentLog||window.H2V4AgentLog)({sessionId:'ddcc38',runId:'pre-fix',hypothesisId:'E',location:'interactive-controls.js:plate-click',message:'plate click blocked dialogOpen',data:{dialogOpen:true,sold:plateIsSold(global.H2V4State?.getState?.()||{})},timestamp:Date.now()});}catch(_e){}
+        // #endregion
+        return;
+      }
+      // #region agent log
+      try{(global.H2V4AgentLog||window.H2V4AgentLog)&&(global.H2V4AgentLog||window.H2V4AgentLog)({sessionId:'ddcc38',runId:'pre-fix',hypothesisId:'E',location:'interactive-controls.js:plate-click',message:'plate click open editor',data:{sold:plateIsSold(global.H2V4State?.getState?.()||{}),target:ev.target&&ev.target.id||ev.target&&ev.target.className||null},timestamp:Date.now()});}catch(_e){}
+      // #endregion
       openEditor({ mode: "edit" });
     });
     plate?.classList.add("v4-plate-editable");
@@ -740,6 +762,9 @@
         closeEditor();
       }
     } catch (e) {
+      // #region agent log
+      try{(global.H2V4AgentLog||window.H2V4AgentLog)&&(global.H2V4AgentLog||window.H2V4AgentLog)({sessionId:'ddcc38',runId:'pre-fix',hypothesisId:'E',location:'interactive-controls.js:saveEditor',message:'number/edit save failed',data:{intent:intent,entryId:entry_id,fields:fields,error:parseErr(e),sold:plateIsSold(global.H2V4State?.getState?.()||{})},timestamp:Date.now()});}catch(_e){}
+      // #endregion
       if (err) {
         err.hidden = false;
         err.textContent = parseErr(e);

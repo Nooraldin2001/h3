@@ -123,12 +123,35 @@
       canOperate: {% if can_operate %}true{% else %}false{% endif %},
       operatorToken: "{{ operator_token|default:'' }}"
     };
+    // #region agent log
+    window.H2V4AgentLog = function (payload) {
+      var body = Object.assign({ sessionId: "ddcc38", timestamp: Date.now() }, payload || {});
+      fetch("http://127.0.0.1:7650/ingest/6effd724-0433-4a9b-be69-34787675ecdc", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Debug-Session-Id": "ddcc38" },
+        body: JSON.stringify(body),
+      }).catch(function () {});
+      try {
+        var cfg = window.H2V4_DJANGO || {};
+        var remote = Object.assign({}, body, {
+          operator_token: cfg.operatorToken || undefined,
+          display_token: cfg.token || undefined,
+        });
+        fetch("/live/api/debug-log/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(remote),
+          credentials: "same-origin",
+        }).catch(function () {});
+      } catch (e) {}
+    };
+    // #endregion
   </script>
   <script src="{% static 'live_v4/js/geometry.js' %}?v=20261110lt"></script>
   <script src="{% static 'live_v4/js/plate-system.js' %}?v=20261115fix6"></script>
   <script src="{% static 'live_v4/js/state-controller.js' %}?v=20261115fix7"></script>
   <script src="{% static 'live_v4/js/timer-controller.js' %}?v=20261114timer2"></script>
-  <script src="{% static 'live_v4/js/fx-sold.js' %}?v=20261115fix7"></script>
+  <script src="{% static 'live_v4/js/fx-sold.js' %}?v=20261115debug2"></script>
   <script src="{% static 'live_v4/js/fx-beam-drop.js' %}?v=20261115fix6"></script>
   <script src="{% static 'live_v4/js/fx-aging.js' %}?v=20261110lt"></script>
   <script src="{% static 'live_v4/js/fx-bg-plates.js' %}?v=20261110lt"></script>
@@ -138,6 +161,6 @@
   <script src="{% static 'live_v4/js/debug-overlay.js' %}?v=20261110lt"></script>
   <script src="{% static 'live_v4/js/broadcast.js' %}?v=20261115fix7"></script>
   <script src="{% static 'live_v4/js/django-bridge.js' %}?v=20261115fix7"></script>
-  <script src="{% static 'live_v4/js/interactive-controls.js' %}?v=20261115fix7"></script>
+  <script src="{% static 'live_v4/js/interactive-controls.js' %}?v=20261115debug2"></script>
 </body>
 </html>

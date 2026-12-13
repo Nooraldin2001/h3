@@ -12,7 +12,7 @@ from django.utils.translation import gettext_lazy as _
 from django.http import Http404, JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
-from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
 from django.utils.decorators import method_decorator
 from django.urls import reverse
 from datetime import timedelta
@@ -354,6 +354,40 @@ def _serialize_live_session(session, *, include_operator_token=False, queue_page
 
 	# Keep imprint visual in sync with persisted sale on GET/refresh (no event bump).
 	if isinstance(new_style, dict):
+		# #region agent log
+		try:
+			_ns_imprint_before = bool(new_style.get("sold_imprint_active"))
+			if _ns_imprint_before != bool(active_sold):
+				import json as _json, time as _time
+				from pathlib import Path as _Path
+				_payload = {
+					"sessionId": "ddcc38",
+					"runId": "pre-fix",
+					"hypothesisId": "A",
+					"location": "plates/views.py:_serialize_live_session",
+					"message": "serialize overwrites imprint from active_sold",
+					"data": {
+						"active_id": session.active_queue_entry_id,
+						"ns_imprint_before": _ns_imprint_before,
+						"active_sold": bool(active_sold),
+					},
+					"timestamp": int(_time.time() * 1000),
+				}
+				for _p in (
+					_Path(r"d:\Alkhtm_alawal\h3auctions\.cursor\debug-ddcc38.log"),
+					_Path(settings.BASE_DIR) / ".cursor" / "debug-ddcc38.log",
+					_Path("/tmp/debug-ddcc38.log"),
+				):
+					try:
+						_p.parent.mkdir(parents=True, exist_ok=True)
+						with _p.open("a", encoding="utf-8") as _fh:
+							_fh.write(_json.dumps(_payload, ensure_ascii=True) + "\n")
+						break
+					except Exception:
+						continue
+		except Exception:
+			pass
+		# #endregion
 		new_style = dict(new_style)
 		new_style["sold_imprint_active"] = bool(active_sold)
 
@@ -912,6 +946,50 @@ def live_state_api(request):
 
 		session.save()
 
+	# #region agent log
+	if bool(data.get("trigger_sold")) or bool(data.get("clear_sold") or data.get("cancel_sold")):
+		try:
+			import json as _json, time as _time
+			from pathlib import Path as _Path
+			_payload = {
+				"sessionId": "ddcc38",
+				"runId": "pre-fix",
+				"hypothesisId": "A",
+				"location": "plates/views.py:live_state_api",
+				"message": "after sold/unsold serialize inputs",
+				"data": {
+					"want_sold": bool(data.get("trigger_sold")),
+					"want_unsold": bool(data.get("clear_sold") or data.get("cancel_sold")),
+					"active_id": session.active_queue_entry_id,
+					"ns_imprint": bool((session.new_style or {}).get("sold_imprint_active")),
+				},
+				"timestamp": int(_time.time() * 1000),
+			}
+			if session.active_queue_entry_id:
+				try:
+					_cached = bool(session.active_queue_entry.is_sold)
+				except Exception as _exc:
+					_cached = f"err:{_exc}"
+				from .models import LiveAuctionQueueEntry as _QE
+				_db = _QE.objects.filter(pk=session.active_queue_entry_id).values_list("is_sold", flat=True).first()
+				_payload["data"]["cached_related_is_sold"] = _cached
+				_payload["data"]["db_is_sold"] = _db
+			for _p in (
+				_Path(r"d:\Alkhtm_alawal\h3auctions\.cursor\debug-ddcc38.log"),
+				_Path(settings.BASE_DIR) / ".cursor" / "debug-ddcc38.log",
+				_Path("/tmp/debug-ddcc38.log"),
+			):
+				try:
+					_p.parent.mkdir(parents=True, exist_ok=True)
+					with _p.open("a", encoding="utf-8") as _fh:
+						_fh.write(_json.dumps(_payload, ensure_ascii=True) + "\n")
+					break
+				except Exception:
+					continue
+		except Exception:
+			pass
+	# #endregion
+
 	return JsonResponse(
 		_serialize_live_session(session, include_operator_token=False)
 	)
@@ -1051,6 +1129,59 @@ def live_queue_api(request):
 		if derr:
 			return JsonResponse({"error": derr}, status=400)
 		return JsonResponse(queue_services.serialize_queue(session))
+
+
+@live_auction_enabled
+@csrf_exempt
+@require_http_methods(["POST"])
+def live_debug_log_api(request):
+	"""Temporary same-origin debug ingest for V4 UNSOLD investigation (session ddcc38)."""
+	try:
+		data = json.loads(request.body.decode("utf-8") or "{}")
+	except json.JSONDecodeError:
+		return JsonResponse({"error": "Invalid JSON"}, status=400)
+	if data.get("sessionId") != "ddcc38":
+		return JsonResponse({"error": "Unknown session"}, status=403)
+	op = _parse_operator_token(request, data)
+	tok = data.get("display_token") or request.headers.get("X-H2-Display-Token")
+	ok = False
+	if op:
+		try:
+			LiveBroadcastSession.objects.get(operator_token=op)
+			ok = True
+		except (LiveBroadcastSession.DoesNotExist, ValueError, TypeError):
+			ok = False
+	if not ok and tok:
+		try:
+			LiveBroadcastSession.objects.get(display_token=tok)
+			ok = True
+		except (LiveBroadcastSession.DoesNotExist, ValueError, TypeError):
+			ok = False
+	if not ok:
+		return JsonResponse({"error": "Unauthorized"}, status=403)
+	safe = {
+		"sessionId": "ddcc38",
+		"runId": data.get("runId") or "pre-fix",
+		"hypothesisId": data.get("hypothesisId"),
+		"location": data.get("location"),
+		"message": data.get("message"),
+		"data": data.get("data") if isinstance(data.get("data"), dict) else {},
+		"timestamp": int(data.get("timestamp") or timezone.now().timestamp() * 1000),
+		"source": "prod-api",
+	}
+	from pathlib import Path as _Path
+	for _p in (
+		_Path(settings.BASE_DIR) / ".cursor" / "debug-ddcc38.log",
+		_Path("/tmp/debug-ddcc38.log"),
+	):
+		try:
+			_p.parent.mkdir(parents=True, exist_ok=True)
+			with _p.open("a", encoding="utf-8") as _fh:
+				_fh.write(json.dumps(safe, ensure_ascii=True) + "\n")
+			break
+		except Exception:
+			continue
+	return JsonResponse({"ok": True})
 
 
 @live_auction_enabled

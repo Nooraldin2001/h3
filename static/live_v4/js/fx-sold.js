@@ -480,6 +480,9 @@
   function syncImprintFromState(active) {
     const { stamp } = els();
     if (!stamp) return;
+    // #region agent log
+    try{window.H2V4AgentLog&&window.H2V4AgentLog({sessionId:'ddcc38',runId:'pre-fix',hypothesisId:'C',location:'fx-sold.js:syncImprintFromState',message:'imprint sync',data:{active:!!active,hadImprint:stamp.classList.contains('imprint'),hidden:!!stamp.hidden},timestamp:Date.now()});}catch(_e){}
+    // #endregion
     if (active) {
       placeStamp();
       stamp.hidden = false;
