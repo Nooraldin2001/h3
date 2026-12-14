@@ -409,10 +409,10 @@ body[data-can-operate="1"] > .v4-op-chrome {
   pointer-events: auto;
 }
 
-/* Prev/Next — beside the main plate; hidden until hover/touch (120% of audit baseline) */
+/* Prev/Next — fixed to plate on-screen box (tracks native pinch zoom) */
 .v4-plate-nav {
-  position: absolute;
-  z-index: 41;
+  position: fixed;
+  z-index: 210;
   width: 44px;
   height: 50px;
   border: 0;
@@ -459,11 +459,12 @@ body[data-can-operate="1"] > .v4-op-chrome {
 }
 
 .v4-broadcast-actions {
-  position: absolute;
+  /* fixed: same coordinate space as getBoundingClientRect during pinch-zoom */
+  position: fixed;
   left: 50%;
   top: 70%;
   transform: translateX(-50%);
-  z-index: 42;
+  z-index: 210;
   display: flex;
   gap: clamp(10px, 1.2vw, 17px);
   align-items: center;

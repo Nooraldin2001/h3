@@ -138,9 +138,10 @@
   }
 
   /**
-   * Position nav + toolbar in viewport CSS px relative to the plate's
-   * on-screen rect. Chrome lives outside #stage-scaler so touch targets
-   * are not shrunk by the stage fit transform.
+   * Pin nav + toolbar to the plate's on-screen box via position:fixed.
+   * Use getBoundingClientRect() directly — do NOT subtract visualViewport
+   * offsets (that drifts the toolbar during native pinch-zoom/pan).
+   * Re-run on visualViewport scroll/resize so controls stay under the plate.
    */
   function placeChromeAroundPlate(actions, leftNav, rightNav) {
     const plate = document.getElementById("plate");
@@ -148,18 +149,16 @@
     const rect = plate.getBoundingClientRect();
     if (!rect || rect.width < 8 || rect.height < 8) return;
 
-    const vv = global.visualViewport;
-    const offsetX = vv ? vv.offsetLeft : 0;
-    const offsetY = vv ? vv.offsetTop : 0;
-    const plateLeft = rect.left - offsetX;
-    const plateTop = rect.top - offsetY;
-    const plateMidY = plateTop + rect.height / 2;
-    const plateCenterX = plateLeft + rect.width / 2;
+    const plateMidY = rect.top + rect.height / 2;
+    const plateCenterX = rect.left + rect.width / 2;
     const navW = Math.max(NAV_WIDTH_PX, Math.round(rect.height * 0.081));
+    const gapBelow = 8;
 
     if (actions) {
+      actions.style.position = "fixed";
       actions.style.left = `${Math.round(plateCenterX)}px`;
-      actions.style.top = `${Math.round(plateTop + rect.height + 8)}px`;
+      actions.style.top = `${Math.round(rect.bottom + gapBelow)}px`;
+      actions.style.right = "auto";
       actions.style.bottom = "auto";
       actions.style.transform = "translateX(-50%)";
     }
@@ -168,18 +167,20 @@
     const navTop = Math.round(plateMidY - navH / 2);
 
     if (leftNav) {
+      leftNav.style.position = "fixed";
       leftNav.style.width = `${navW}px`;
       leftNav.style.height = `${navH}px`;
       leftNav.style.top = `${navTop}px`;
-      leftNav.style.left = `${Math.round(plateLeft - NAV_GAP_PX - navW)}px`;
+      leftNav.style.left = `${Math.round(rect.left - NAV_GAP_PX - navW)}px`;
       leftNav.style.right = "auto";
       leftNav.style.bottom = "auto";
     }
     if (rightNav) {
+      rightNav.style.position = "fixed";
       rightNav.style.width = `${navW}px`;
       rightNav.style.height = `${navH}px`;
       rightNav.style.top = `${navTop}px`;
-      rightNav.style.left = `${Math.round(plateLeft + rect.width + NAV_GAP_PX)}px`;
+      rightNav.style.left = `${Math.round(rect.right + NAV_GAP_PX)}px`;
       rightNav.style.right = "auto";
       rightNav.style.bottom = "auto";
     }
