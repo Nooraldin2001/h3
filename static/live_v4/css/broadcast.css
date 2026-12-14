@@ -542,12 +542,7 @@ body[data-can-operate="1"] > .v4-op-chrome {
   font-family: "Rajdhani", "Cairo", sans-serif;
   letter-spacing: 0.08em;
   font-size: clamp(0.89rem, 1.32vw, 1.06rem);
-}
-.v4-queue-meta {
-  opacity: 0.75;
-  font-size: clamp(13px, 1.02vw, 16px);
   margin-inline-end: auto;
-  white-space: nowrap;
 }
 .v4-queue-add,
 .v4-queue-close {
@@ -617,7 +612,7 @@ body[data-can-operate="1"] > .v4-op-chrome {
   gap: 4px;
   width: 100%;
   flex: 0 0 auto;
-  min-height: 34px;
+  min-height: 20px;
 }
 .v4-queue-select {
   border: 0;
@@ -680,19 +675,23 @@ body[data-can-operate="1"] > .v4-op-chrome {
 .v4-q-del {
   position: static;
   flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
-  min-width: 32px;
-  min-height: 32px;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 4px;
   background: rgba(0, 0, 0, 0.55);
   color: #fff;
-  font-size: 18px;
+  font-size: 11px;
   line-height: 1;
   cursor: pointer;
   touch-action: manipulation;
   z-index: auto;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .v4-q-del:hover { background: rgba(160, 40, 40, 0.9); }
 .v4-broadcast-actions[hidden],

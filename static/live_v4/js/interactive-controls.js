@@ -186,29 +186,53 @@
     }
   }
 
-  /** Keep Add dialog usable when the Android keyboard shrinks visualViewport. */
+  /** Layout viewport size (stable during pinch-zoom; visualViewport shrinks). */
+  function layoutViewportBox() {
+    return {
+      w: document.documentElement.clientWidth || global.innerWidth || 1024,
+      h: document.documentElement.clientHeight || global.innerHeight || 768,
+    };
+  }
+
+  /**
+   * Keep Add/Edit form fixed on-screen size while pinch-zooming.
+   * Counter-scale by 1/visualViewport.scale; only shrink for soft keyboard.
+   */
   function syncEditorKeyboardLayout() {
     const dlg = document.getElementById("v4-plate-edit");
     const card = dlg?.querySelector?.(".v4-dialog-card");
     if (!dlg || dlg.hidden || !card) return;
     const vv = global.visualViewport;
-    if (!vv) {
+    const scale = Math.max(0.01, vv?.scale || 1);
+    const { w: layoutW, h: layoutH } = layoutViewportBox();
+    const designW = Math.min(377, Math.max(260, layoutW - 28));
+    const designMaxH = Math.min(397, Math.max(220, layoutH - 28));
+
+    if (vv) {
+      dlg.style.position = "fixed";
+      dlg.style.top = `${Math.round(vv.offsetTop)}px`;
+      dlg.style.left = `${Math.round(vv.offsetLeft)}px`;
+      dlg.style.width = `${Math.round(vv.width)}px`;
+      dlg.style.height = `${Math.round(vv.height)}px`;
+      dlg.style.bottom = "auto";
+      dlg.style.right = "auto";
+    } else {
+      dlg.style.top = "";
+      dlg.style.left = "";
+      dlg.style.width = "";
       dlg.style.height = "";
-      card.style.maxHeight = "";
-      return;
     }
-    const h = Math.max(240, Math.round(vv.height));
-    dlg.style.height = `${h}px`;
-    dlg.style.top = `${Math.round(vv.offsetTop)}px`;
-    dlg.style.left = `${Math.round(vv.offsetLeft)}px`;
-    dlg.style.width = `${Math.round(vv.width)}px`;
-    dlg.style.bottom = "auto";
-    dlg.style.right = "auto";
-    // Cap to CSS design max (~424px) so keyboard layout cannot inflate the card.
-    card.style.maxHeight = "";
-    const cssMax = parseFloat(getComputedStyle(card).maxHeight);
-    const designCap = Number.isFinite(cssMax) && cssMax > 0 ? cssMax : 397;
-    card.style.maxHeight = `${Math.max(200, Math.min(designCap, h - 16))}px`;
+
+    // Soft keyboard: visual height drops without a large pinch scale.
+    const keyboardOpen = scale < 1.08 && vv && vv.height < layoutH * 0.78;
+    const availH = keyboardOpen ? Math.max(200, Math.round(vv.height - 16)) : designMaxH;
+
+    card.style.width = `${designW}px`;
+    card.style.maxWidth = `${designW}px`;
+    card.style.maxHeight = `${Math.min(designMaxH, availH)}px`;
+    card.style.transform = `scale(${1 / scale})`;
+    card.style.transformOrigin = "center center";
+
     const focused = dlg.querySelector("input:focus, select:focus, textarea:focus");
     if (focused && typeof focused.scrollIntoView === "function") {
       focused.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -216,14 +240,13 @@
   }
 
   function viewportBox() {
+    // Prefer layout size for LIST/form footprint; expose pinch scale separately.
+    const layout = layoutViewportBox();
     const vv = global.visualViewport;
-    if (vv && vv.width > 0 && vv.height > 0) {
-      return { w: vv.width, h: vv.height, scale: vv.scale || 1 };
-    }
     return {
-      w: global.innerWidth || 1024,
-      h: global.innerHeight || 768,
-      scale: 1,
+      w: layout.w,
+      h: layout.h,
+      scale: Math.max(0.01, vv?.scale || 1),
     };
   }
 
@@ -237,40 +260,42 @@
   let lastListMiniW = 0;
 
   /**
-   * Size LIST to content: header + grid rows + compact pager.
-   * Height is fit-content (no empty gap under the last row). Caps to
-   * visualViewport and enables body scroll only when cramped.
+   * Fixed LIST footprint on the physical screen.
+   * Sized from the layout viewport (not shrinking visualViewport), then
+   * counter-scaled by 1/pinch-zoom so width/height stay the same while zooming.
    */
   function layoutQueuePanel() {
     const panel = document.getElementById("v4-queue-panel");
     if (!panel || panel.hidden) return null;
 
     const vv = global.visualViewport;
-    const { w: vw, h: vh } = viewportBox();
+    const { w: vw, h: vh, scale } = viewportBox();
     const { cols, rows } = listGridShape(vw, vh);
-    const margin = Math.max(10, Math.round(Math.min(vw, vh) * 0.02));
-    const maxW = Math.max(260, Math.floor(vw - margin * 2));
-    const maxH = Math.max(220, Math.floor(vh - margin * 2));
+    const margin = Math.max(12, Math.round(Math.min(vw, vh) * 0.02));
+    const maxW = Math.max(280, Math.floor(vw - margin * 2));
+    const maxH = Math.max(240, Math.floor(vh - margin * 2));
 
-    // Prefer ~60% width on landscape tablets; fill more on portrait/narrow.
+    // Stable design width — same size on tablet regardless of pinch zoom.
     const widthBias = vh > vw ? 0.88 : 0.6;
-    let panelW = Math.min(maxW, Math.max(280, Math.round(vw * widthBias)));
+    let panelW = Math.min(maxW, Math.max(300, Math.round(vw * widthBias)));
     if (vw >= 1200) panelW = Math.min(panelW, 762);
 
-    // Keep LIST centered in the *visual* viewport (pinch pan/zoom safe).
+    const cx = vv ? vv.offsetLeft + vv.width / 2 : vw / 2;
+    const cy = vv ? vv.offsetTop + vv.height / 2 : vh / 2;
+
     panel.style.position = "fixed";
-    panel.style.left = `${Math.round((vv ? vv.offsetLeft : 0) + vw / 2)}px`;
-    panel.style.top = `${Math.round((vv ? vv.offsetTop : 0) + vh / 2)}px`;
+    panel.style.left = `${Math.round(cx)}px`;
+    panel.style.top = `${Math.round(cy)}px`;
     panel.style.right = "auto";
     panel.style.bottom = "auto";
-    panel.style.transform = "translate(-50%, -50%)";
+    panel.style.transform = `translate(-50%, -50%) scale(${1 / scale})`;
+    panel.style.transformOrigin = "center center";
     panel.style.zIndex = "220";
     panel.style.width = `${panelW}px`;
     panel.style.maxWidth = `${maxW}px`;
     panel.style.minWidth = "0";
     panel.style.maxHeight = `${maxH}px`;
     panel.style.minHeight = "0";
-    // Content-sized by default — never stretch to a tall fixed height.
     panel.style.height = "auto";
     panel.dataset.listCols = String(cols);
     panel.dataset.listRows = String(rows);
@@ -284,7 +309,6 @@
 
     const gap = Math.max(4, Math.min(10, Math.round(panelW * 0.012)));
     const cellW = Math.floor((panelW - bodyPadX - gap * (cols - 1)) / cols);
-    // Width-driven minis — preserve plate proportions; do not inflate row height.
     const miniW = Math.max(56, Math.min(136, cellW - 6));
     lastListMiniW = miniW;
 
@@ -311,10 +335,9 @@
       el.style.maxWidth = "100%";
     });
 
-    // Measure natural content height; only then decide scroll vs fit.
-    // Force a reflow so auto height reflects the sized minis.
     void panel.offsetHeight;
-    let contentH = Math.ceil(panel.scrollHeight || panel.getBoundingClientRect().height || 0);
+    // scrollHeight is in layout px (before visual counter-scale) — correct for fit.
+    let contentH = Math.ceil(panel.scrollHeight || 0);
     let cramped = contentH > maxH + 1;
     let panelH = contentH;
 
@@ -328,7 +351,6 @@
       }
       panelH = maxH;
     } else {
-      // Pin exact content height so flex children cannot stretch empty space.
       panel.style.height = `${contentH}px`;
       panel.dataset.listFit = "fit";
       if (body) {
@@ -338,7 +360,7 @@
       panelH = contentH;
     }
 
-    return { cols, rows, panelW, panelH, miniW, cramped, vw, vh, contentH };
+    return { cols, rows, panelW, panelH, miniW, cramped, vw, vh, contentH, scale };
   }
 
   function scheduleListLayout() {
@@ -463,7 +485,6 @@
       <div class="v4-queue-head">
         <button type="button" class="v4-queue-add" id="v4-queue-add" aria-label="Add plate">+</button>
         <strong>LIST</strong>
-        <span class="v4-queue-meta" id="v4-queue-meta"></span>
         <button type="button" class="v4-queue-close" id="v4-queue-close" aria-label="Close">×</button>
       </div>
       <div class="v4-queue-body">
@@ -839,7 +860,6 @@
 
   async function renderQueuePage() {
     const grid = document.getElementById("v4-queue-grid");
-    const meta = document.getElementById("v4-queue-meta");
     const label = document.getElementById("v4-queue-page-label");
     if (!grid) return;
     try {
@@ -847,8 +867,7 @@
       queuePage = data.page || 1;
       const pages = data.pages || 1;
       if (queuePage > pages) queuePage = pages;
-      meta.textContent = `${data.available_count ?? 0} متاح · ${data.sold_count ?? 0} مباع · ${data.total ?? 0}`;
-      label.textContent = `${queuePage} / ${pages}`;
+      if (label) label.textContent = `${queuePage} / ${pages}`;
       document.getElementById("v4-queue-prev").disabled = queuePage <= 1;
       document.getElementById("v4-queue-next").disabled = queuePage >= pages;
       // Layout first so miniPlateWidthPx uses the fitted size for this viewport.
@@ -923,7 +942,13 @@
       dlg.style.bottom = "";
       dlg.style.right = "";
       const card = dlg.querySelector(".v4-dialog-card");
-      if (card) card.style.maxHeight = "";
+      if (card) {
+        card.style.maxHeight = "";
+        card.style.width = "";
+        card.style.maxWidth = "";
+        card.style.transform = "";
+        card.style.transformOrigin = "";
+      }
     }
     saveInFlight = false;
     editorRequestId = "";
