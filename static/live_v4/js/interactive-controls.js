@@ -215,14 +215,149 @@
     }
   }
 
-  function miniPlateWidthPx() {
+  function viewportBox() {
+    const vv = global.visualViewport;
+    if (vv && vv.width > 0 && vv.height > 0) {
+      return { w: vv.width, h: vv.height, scale: vv.scale || 1 };
+    }
+    return {
+      w: global.innerWidth || 1024,
+      h: global.innerHeight || 768,
+      scale: 1,
+    };
+  }
+
+  function listGridShape(vw, vh) {
+    // Portrait: 3×5; landscape / square: 5×3 — always 15 cells.
+    if (vh > vw * 1.05) return { cols: 3, rows: 5 };
+    return { cols: 5, rows: 3 };
+  }
+
+  let listLayoutRaf = 0;
+  let lastListMiniW = 0;
+
+  /**
+   * Size LIST to content: header + grid rows + compact pager.
+   * Height is fit-content (no empty gap under the last row). Caps to
+   * visualViewport and enables body scroll only when cramped.
+   */
+  function layoutQueuePanel() {
     const panel = document.getElementById("v4-queue-panel");
-    const w = panel?.clientWidth || global.innerWidth || 1024;
-    // Prefer 5 columns; fall back to 4 when LIST is ~20% smaller than a5a3cb0.
-    const cols = w >= 740 ? 5 : w >= 551 ? 4 : w >= 376 ? 3 : 2;
-    const gutter = 10;
-    const pad = 19;
-    return Math.max(96, Math.min(148, Math.floor((w - pad - gutter * (cols - 1)) / cols)));
+    if (!panel || panel.hidden) return null;
+
+    const vv = global.visualViewport;
+    const { w: vw, h: vh } = viewportBox();
+    const { cols, rows } = listGridShape(vw, vh);
+    const margin = Math.max(10, Math.round(Math.min(vw, vh) * 0.02));
+    const maxW = Math.max(260, Math.floor(vw - margin * 2));
+    const maxH = Math.max(220, Math.floor(vh - margin * 2));
+
+    // Prefer ~60% width on landscape tablets; fill more on portrait/narrow.
+    const widthBias = vh > vw ? 0.88 : 0.6;
+    let panelW = Math.min(maxW, Math.max(280, Math.round(vw * widthBias)));
+    if (vw >= 1200) panelW = Math.min(panelW, 762);
+
+    // Keep LIST centered in the *visual* viewport (pinch pan/zoom safe).
+    panel.style.position = "fixed";
+    panel.style.left = `${Math.round((vv ? vv.offsetLeft : 0) + vw / 2)}px`;
+    panel.style.top = `${Math.round((vv ? vv.offsetTop : 0) + vh / 2)}px`;
+    panel.style.right = "auto";
+    panel.style.bottom = "auto";
+    panel.style.transform = "translate(-50%, -50%)";
+    panel.style.zIndex = "220";
+    panel.style.width = `${panelW}px`;
+    panel.style.maxWidth = `${maxW}px`;
+    panel.style.minWidth = "0";
+    panel.style.maxHeight = `${maxH}px`;
+    panel.style.minHeight = "0";
+    // Content-sized by default — never stretch to a tall fixed height.
+    panel.style.height = "auto";
+    panel.dataset.listCols = String(cols);
+    panel.dataset.listRows = String(rows);
+
+    const body = panel.querySelector(".v4-queue-body");
+    const grid = document.getElementById("v4-queue-grid");
+
+    const bodyStyle = body ? getComputedStyle(body) : null;
+    const bodyPadX =
+      (parseFloat(bodyStyle?.paddingLeft) || 0) + (parseFloat(bodyStyle?.paddingRight) || 0) || 20;
+
+    const gap = Math.max(4, Math.min(10, Math.round(panelW * 0.012)));
+    const cellW = Math.floor((panelW - bodyPadX - gap * (cols - 1)) / cols);
+    // Width-driven minis — preserve plate proportions; do not inflate row height.
+    const miniW = Math.max(56, Math.min(136, cellW - 6));
+    lastListMiniW = miniW;
+
+    panel.style.setProperty("--v4-list-gap", `${gap}px`);
+    panel.style.setProperty("--v4-mini-w", `${miniW}px`);
+    panel.dataset.listFit = "fit";
+
+    if (grid) {
+      grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+      grid.style.gap = `${gap}px`;
+      grid.style.alignContent = "start";
+      grid.style.alignItems = "start";
+    }
+    if (body) {
+      body.style.flex = "0 0 auto";
+      body.style.minHeight = "0";
+      body.style.height = "auto";
+      body.style.overflowX = "hidden";
+      body.style.overflowY = "hidden";
+    }
+
+    document.querySelectorAll("#v4-queue-grid .v4-mini-plate").forEach((el) => {
+      el.style.width = `${miniW}px`;
+      el.style.maxWidth = "100%";
+    });
+
+    // Measure natural content height; only then decide scroll vs fit.
+    // Force a reflow so auto height reflects the sized minis.
+    void panel.offsetHeight;
+    let contentH = Math.ceil(panel.scrollHeight || panel.getBoundingClientRect().height || 0);
+    let cramped = contentH > maxH + 1;
+    let panelH = contentH;
+
+    if (cramped) {
+      panel.style.height = `${maxH}px`;
+      panel.dataset.listFit = "scroll";
+      if (body) {
+        body.style.flex = "1 1 auto";
+        body.style.minHeight = "0";
+        body.style.overflowY = "auto";
+      }
+      panelH = maxH;
+    } else {
+      // Pin exact content height so flex children cannot stretch empty space.
+      panel.style.height = `${contentH}px`;
+      panel.dataset.listFit = "fit";
+      if (body) {
+        body.style.flex = "0 0 auto";
+        body.style.overflowY = "hidden";
+      }
+      panelH = contentH;
+    }
+
+    return { cols, rows, panelW, panelH, miniW, cramped, vw, vh, contentH };
+  }
+
+  function scheduleListLayout() {
+    if (listLayoutRaf) return;
+    listLayoutRaf = global.requestAnimationFrame(() => {
+      listLayoutRaf = 0;
+      layoutQueuePanel();
+    });
+  }
+
+  function miniPlateWidthPx() {
+    if (lastListMiniW > 0) return lastListMiniW;
+    const panel = document.getElementById("v4-queue-panel");
+    const { w: vw, h: vh } = viewportBox();
+    const { cols } = listGridShape(vw, vh);
+    const w = panel?.clientWidth || Math.min(762, Math.round(vw * 0.6));
+    const gap = 8;
+    const pad = 20;
+    return Math.max(56, Math.min(136, Math.floor((w - pad - gap * (cols - 1)) / cols)));
   }
 
   function bindNavReveal(btn) {
@@ -399,6 +534,7 @@
       ensureChromeOnBody(chrome);
       placeChromeAroundPlate(actions, left, right);
       syncEditorKeyboardLayout();
+      if (!document.getElementById("v4-queue-panel")?.hidden) scheduleListLayout();
     };
     reposition();
     window.addEventListener("resize", reposition);
@@ -524,6 +660,34 @@
     btn.classList.toggle("is-sold", sold);
   }
 
+  /** Hide plate toolbar + nav while LIST / Add dialogs are open (no overlap). */
+  function syncOverlayChrome() {
+    const listOpen = !document.getElementById("v4-queue-panel")?.hidden;
+    const addOpen = !document.getElementById("v4-plate-edit")?.hidden;
+    const busy = !!(listOpen || addOpen);
+    dialogOpen = busy;
+    const actions = document.querySelector(".v4-broadcast-actions");
+    if (actions) {
+      actions.hidden = busy;
+      actions.setAttribute("aria-hidden", busy ? "true" : "false");
+    }
+    document.querySelectorAll(".v4-plate-nav").forEach((nav) => {
+      nav.hidden = busy;
+      nav.setAttribute("aria-hidden", busy ? "true" : "false");
+    });
+    if (!busy) {
+      // Re-pin under the plate after dialogs close (fixed coords may be stale).
+      const chrome = document.querySelector(".v4-op-chrome");
+      const act = document.querySelector(".v4-broadcast-actions");
+      const left = document.querySelector(".v4-plate-nav-prev");
+      const right = document.querySelector(".v4-plate-nav-next");
+      if (act && left && right) placeChromeAroundPlate(act, left, right);
+      else if (chrome) {
+        /* chrome may not be ready during first paint */
+      }
+    }
+  }
+
   function toggleQueue(show) {
     const panel = document.getElementById("v4-queue-panel");
     const btn = document.getElementById("v4-btn-queue");
@@ -531,8 +695,30 @@
     if (show == null) show = panel.hidden;
     panel.hidden = !show;
     btn?.setAttribute("aria-expanded", show ? "true" : "false");
-    dialogOpen = show || !document.getElementById("v4-plate-edit")?.hidden;
-    if (show) renderQueuePage();
+    if (show) {
+      renderQueuePage().then(() => {
+        layoutQueuePanel();
+        // Second pass after fonts/minis settle.
+        global.requestAnimationFrame(() => layoutQueuePanel());
+      });
+    } else {
+      panel.style.height = "";
+      panel.style.width = "";
+      panel.style.maxHeight = "";
+      panel.style.maxWidth = "";
+      panel.style.left = "";
+      panel.style.top = "";
+      panel.style.right = "";
+      panel.style.bottom = "";
+      panel.style.transform = "";
+      panel.style.zIndex = "";
+      panel.style.position = "";
+      panel.removeAttribute("data-list-fit");
+      panel.removeAttribute("data-list-cols");
+      panel.removeAttribute("data-list-rows");
+      lastListMiniW = 0;
+    }
+    syncOverlayChrome();
   }
 
   function buildQueueCell(entry) {
@@ -541,9 +727,18 @@
       "v4-queue-cell" + (entry.is_active ? " is-active" : "") + (entry.is_sold ? " is-sold" : "");
     cell.dataset.entryId = String(entry.id);
 
+    const top = document.createElement("div");
+    top.className = "v4-queue-card-top";
+
     const badges = document.createElement("div");
     badges.className = "v4-queue-badges";
     badges.setAttribute("aria-hidden", "true");
+
+    // Sale status first, then ACTIVE (not a sale state) — never stacked over the plate.
+    const status = document.createElement("span");
+    status.className = entry.is_sold ? "v4-q-sold" : "v4-q-available";
+    status.textContent = entry.is_sold ? "SOLD" : "AVAILABLE";
+    badges.appendChild(status);
 
     if (entry.is_active) {
       const active = document.createElement("span");
@@ -551,12 +746,7 @@
       active.textContent = "ACTIVE";
       badges.appendChild(active);
     }
-
-    const status = document.createElement("span");
-    status.className = entry.is_sold ? "v4-q-sold" : "v4-q-available";
-    status.textContent = entry.is_sold ? "SOLD" : "AVAILABLE";
-    badges.appendChild(status);
-    cell.appendChild(badges);
+    top.appendChild(badges);
 
     const del = document.createElement("button");
     del.type = "button";
@@ -568,7 +758,8 @@
       ev.stopPropagation();
       deleteEntry(entry);
     });
-    cell.appendChild(del);
+    top.appendChild(del);
+    cell.appendChild(top);
 
     const selectBtn = document.createElement("button");
     selectBtn.type = "button";
@@ -660,10 +851,13 @@
       label.textContent = `${queuePage} / ${pages}`;
       document.getElementById("v4-queue-prev").disabled = queuePage <= 1;
       document.getElementById("v4-queue-next").disabled = queuePage >= pages;
+      // Layout first so miniPlateWidthPx uses the fitted size for this viewport.
+      layoutQueuePanel();
       grid.innerHTML = "";
       (data.entries || []).forEach((e) => {
         grid.appendChild(buildQueueCell(e));
       });
+      layoutQueuePanel();
     } catch (e) {
       grid.innerHTML = `<p class="v4-queue-err">تعذر تحميل القائمة</p>`;
     }
@@ -705,7 +899,7 @@
       err.classList.remove("is-success");
     }
     dlg.hidden = false;
-    dialogOpen = true;
+    syncOverlayChrome();
     syncEditorKeyboardLayout();
     window.setTimeout(() => {
       document.getElementById("v4-edit-code")?.focus?.();
@@ -731,10 +925,10 @@
       const card = dlg.querySelector(".v4-dialog-card");
       if (card) card.style.maxHeight = "";
     }
-    dialogOpen = !document.getElementById("v4-queue-panel")?.hidden;
     saveInFlight = false;
     editorRequestId = "";
     setEditorBusy(false);
+    syncOverlayChrome();
   }
 
   function readEditorFields() {
@@ -815,6 +1009,7 @@
   function boot() {
     mountChrome();
     syncSoldButton(cfg.initialState);
+    syncOverlayChrome();
   }
 
   if (document.readyState === "loading") {
