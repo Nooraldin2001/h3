@@ -9,8 +9,8 @@
 
   const NAV_COOLDOWN_MS = 450;
   const ACTION_COOLDOWN_MS = 650;
-  const NAV_GAP_PX = 10;
-  const NAV_WIDTH_PX = 52;
+  const NAV_GAP_PX = 12;
+  const NAV_WIDTH_PX = 53;
   let navLockUntil = 0;
   let actionLockUntil = 0;
   let dialogOpen = false;
@@ -137,45 +137,87 @@
     }
   }
 
-  function placeChromeAroundPlate(host, actions, leftNav, rightNav) {
-    if (!host) return;
+  /**
+   * Position nav + toolbar in viewport CSS px relative to the plate's
+   * on-screen rect. Chrome lives outside #stage-scaler so touch targets
+   * are not shrunk by the stage fit transform.
+   */
+  function placeChromeAroundPlate(actions, leftNav, rightNav) {
     const plate = document.getElementById("plate");
     if (!plate) return;
-    // Stage-local CSS px so chrome scales with #stage-scaler on tablet resize/zoom.
-    const box = global.H2V4Geom?.elementStageBox?.(plate);
-    if (!box || box.w < 8 || box.h < 8) return;
+    const rect = plate.getBoundingClientRect();
+    if (!rect || rect.width < 8 || rect.height < 8) return;
 
-    const plateLeft = box.x;
-    const plateTop = box.y;
-    const plateMidY = plateTop + box.h / 2;
-    const plateCenterX = plateLeft + box.w / 2;
+    const vv = global.visualViewport;
+    const offsetX = vv ? vv.offsetLeft : 0;
+    const offsetY = vv ? vv.offsetTop : 0;
+    const plateLeft = rect.left - offsetX;
+    const plateTop = rect.top - offsetY;
+    const plateMidY = plateTop + rect.height / 2;
+    const plateCenterX = plateLeft + rect.width / 2;
+    const navW = Math.max(NAV_WIDTH_PX, Math.round(rect.height * 0.101));
 
     if (actions) {
       actions.style.left = `${Math.round(plateCenterX)}px`;
-      actions.style.top = `${Math.round(plateTop + box.h + 14)}px`;
+      actions.style.top = `${Math.round(plateTop + rect.height + 10)}px`;
       actions.style.bottom = "auto";
       actions.style.transform = "translateX(-50%)";
     }
 
-    const navH = Math.max(56, Math.min(box.h, Math.round(box.h * 0.72)));
+    const navH = Math.max(58, Math.min(rect.height, Math.round(rect.height * 0.55)));
     const navTop = Math.round(plateMidY - navH / 2);
 
     if (leftNav) {
-      leftNav.style.width = `${NAV_WIDTH_PX}px`;
+      leftNav.style.width = `${navW}px`;
       leftNav.style.height = `${navH}px`;
       leftNav.style.top = `${navTop}px`;
-      leftNav.style.left = `${Math.round(plateLeft - NAV_GAP_PX - NAV_WIDTH_PX)}px`;
+      leftNav.style.left = `${Math.round(plateLeft - NAV_GAP_PX - navW)}px`;
       leftNav.style.right = "auto";
       leftNav.style.bottom = "auto";
     }
     if (rightNav) {
-      rightNav.style.width = `${NAV_WIDTH_PX}px`;
+      rightNav.style.width = `${navW}px`;
       rightNav.style.height = `${navH}px`;
       rightNav.style.top = `${navTop}px`;
-      rightNav.style.left = `${Math.round(plateLeft + box.w + NAV_GAP_PX)}px`;
+      rightNav.style.left = `${Math.round(plateLeft + rect.width + NAV_GAP_PX)}px`;
       rightNav.style.right = "auto";
       rightNav.style.bottom = "auto";
     }
+  }
+
+  /** Keep Add dialog usable when the Android keyboard shrinks visualViewport. */
+  function syncEditorKeyboardLayout() {
+    const dlg = document.getElementById("v4-plate-edit");
+    const card = dlg?.querySelector?.(".v4-dialog-card");
+    if (!dlg || dlg.hidden || !card) return;
+    const vv = global.visualViewport;
+    if (!vv) {
+      dlg.style.height = "";
+      card.style.maxHeight = "";
+      return;
+    }
+    const h = Math.max(240, Math.round(vv.height));
+    dlg.style.height = `${h}px`;
+    dlg.style.top = `${Math.round(vv.offsetTop)}px`;
+    dlg.style.left = `${Math.round(vv.offsetLeft)}px`;
+    dlg.style.width = `${Math.round(vv.width)}px`;
+    dlg.style.bottom = "auto";
+    dlg.style.right = "auto";
+    card.style.maxHeight = `${Math.max(200, h - 16)}px`;
+    const focused = dlg.querySelector("input:focus, select:focus, textarea:focus");
+    if (focused && typeof focused.scrollIntoView === "function") {
+      focused.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
+
+  function miniPlateWidthPx() {
+    const panel = document.getElementById("v4-queue-panel");
+    const w = panel?.clientWidth || global.innerWidth || 1024;
+    // Prefer ~5 columns when space allows; 120% of audited mini range.
+    const cols = w >= 924 ? 5 : w >= 689 ? 4 : w >= 470 ? 3 : 2;
+    const gutter = 13;
+    const pad = 24;
+    return Math.max(120, Math.min(185, Math.floor((w - pad - gutter * (cols - 1)) / cols)));
   }
 
   function bindNavReveal(btn) {
@@ -211,14 +253,28 @@
     );
   }
 
+  /**
+   * Chrome MUST be a direct child of <body>, never under #stage-scaler.
+   * A CSS transform on an ancestor makes position:fixed + vw sizes resolve
+   * against the scaled stage — tablet LIST/Add then ignore the intended sizes.
+   */
+  function ensureChromeOnBody(chrome) {
+    if (!chrome || !document.body) return;
+    if (chrome.parentElement === document.body) return;
+    document.body.appendChild(chrome);
+  }
+
   function mountChrome() {
-    // Inside stage-scaler so MIN/SOLD/LIST + queue scale with the 1920×1080 stage.
-    const host =
-      document.getElementById("stage-scaler") ||
-      document.getElementById("stage") ||
-      document.querySelector(".stage-scale") ||
-      document.body;
-    if (!host || host.querySelector(".v4-op-chrome")) return;
+    // Outside #stage-scaler so LIST/Add/toolbar use real viewport CSS pixels
+    // (stage fit-scale must not shrink or inflate touch UI on tablets).
+    const host = document.body;
+    if (!host) return;
+
+    const existing = document.querySelector(".v4-op-chrome");
+    if (existing) {
+      ensureChromeOnBody(existing);
+      return;
+    }
 
     const chrome = document.createElement("div");
     chrome.className = "v4-op-chrome";
@@ -332,11 +388,20 @@
     chrome.appendChild(queuePanel);
     chrome.appendChild(dialog);
     host.appendChild(chrome);
+    ensureChromeOnBody(chrome);
 
-    const reposition = () => placeChromeAroundPlate(host, actions, left, right);
+    const reposition = () => {
+      ensureChromeOnBody(chrome);
+      placeChromeAroundPlate(actions, left, right);
+      syncEditorKeyboardLayout();
+    };
     reposition();
     window.addEventListener("resize", reposition);
     window.addEventListener("orientationchange", () => window.setTimeout(reposition, 80));
+    if (global.visualViewport) {
+      global.visualViewport.addEventListener("resize", reposition);
+      global.visualViewport.addEventListener("scroll", reposition);
+    }
     window.setTimeout(reposition, 120);
     window.setTimeout(reposition, 400);
     global.addEventListener("h2v4:django-state", () => {
@@ -416,6 +481,10 @@
       addAndDisplayPlate();
     });
     document.getElementById("v4-edit-type")?.addEventListener("change", syncPhoneFieldVisibility);
+    dialog.addEventListener("focusin", () => {
+      window.setTimeout(syncEditorKeyboardLayout, 60);
+      window.setTimeout(syncEditorKeyboardLayout, 280);
+    });
     dialog.addEventListener("click", (ev) => {
       if (ev.target === dialog) closeEditor();
     });
@@ -514,7 +583,7 @@
             number: entry.number,
             phone_number: entry.phone_number,
           },
-          { widthPx: 168 }
+          { widthPx: miniPlateWidthPx() }
         )
       );
     } else {
@@ -632,8 +701,10 @@
     }
     dlg.hidden = false;
     dialogOpen = true;
+    syncEditorKeyboardLayout();
     window.setTimeout(() => {
       document.getElementById("v4-edit-code")?.focus?.();
+      syncEditorKeyboardLayout();
     }, 40);
   }
 
@@ -644,7 +715,17 @@
 
   function closeEditor() {
     const dlg = document.getElementById("v4-plate-edit");
-    if (dlg) dlg.hidden = true;
+    if (dlg) {
+      dlg.hidden = true;
+      dlg.style.height = "";
+      dlg.style.top = "";
+      dlg.style.left = "";
+      dlg.style.width = "";
+      dlg.style.bottom = "";
+      dlg.style.right = "";
+      const card = dlg.querySelector(".v4-dialog-card");
+      if (card) card.style.maxHeight = "";
+    }
     dialogOpen = !document.getElementById("v4-queue-panel")?.hidden;
     saveInFlight = false;
     editorRequestId = "";

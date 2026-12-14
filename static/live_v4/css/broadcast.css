@@ -384,7 +384,9 @@ html, body {
   color: transparent;
 }
 
-/* V4 operator chrome — fixed to the viewport, OUTSIDE #stage-scaler */
+/* V4 operator chrome — fixed to the VIEWPORT; must be a child of <body>
+   (never under #stage-scaler). Transformed ancestors break position:fixed
+   and make vw/dvh sizes track the scaled 1920×1080 stage instead. */
 .stage-scale {
   position: relative;
   /* Height set by broadcast.js applyPreviewScale */
@@ -396,18 +398,23 @@ html, body {
   pointer-events: none;
   width: 100%;
   height: 100%;
-  /* Prefer visual viewport on mobile browsers when supported via JS overrides */
+  transform: none !important; /* never inherit a stage fit-scale */
+}
+body[data-can-operate="1"] > .v4-op-chrome {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
 }
 .v4-op-chrome > * {
   pointer-events: auto;
 }
 
-/* Prev/Next — beside the main plate; hidden until hover/touch (≈70% of prior size) */
+/* Prev/Next — beside the main plate; hidden until hover/touch (120% of audit baseline) */
 .v4-plate-nav {
   position: absolute;
   z-index: 41;
-  width: 44px;
-  height: 50px;
+  width: 53px;
+  height: 60px;
   border: 0;
   padding: 0;
   margin: 0;
@@ -415,7 +422,7 @@ html, body {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
   background: transparent;
-  border-radius: 10px;
+  border-radius: 12px;
   opacity: 0;
   transition: opacity 0.22s ease, background 0.22s ease, transform 0.22s ease;
 }
@@ -424,7 +431,7 @@ html, body {
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  font-size: clamp(22px, 2.8vw, 34px);
+  font-size: clamp(26px, 3.36vw, 41px);
   font-weight: 700;
   line-height: 1;
   color: #fff7e6;
@@ -458,21 +465,21 @@ html, body {
   transform: translateX(-50%);
   z-index: 42;
   display: flex;
-  gap: clamp(8px, 1vw, 14px);
+  gap: clamp(10px, 1.2vw, 17px);
   align-items: center;
   pointer-events: auto;
 }
 .v4-act {
-  min-width: clamp(88px, 6.3vw, 104px);
-  min-height: clamp(44px, 4.2vh, 48px);
-  padding: clamp(8px, 1vh, 11px) clamp(13px, 1.1vw, 20px);
-  border-radius: 10px;
+  min-width: clamp(106px, 7.56vw, 125px);
+  min-height: clamp(53px, 5.04vh, 58px);
+  padding: clamp(10px, 1.2vh, 13px) clamp(16px, 1.32vw, 24px);
+  border-radius: 12px;
   border: 2px solid rgba(255, 220, 120, 0.7);
   background: rgba(8, 12, 20, 0.88);
   color: #fff7e6;
   font-family: "Rajdhani", "Cairo", sans-serif;
   font-weight: 700;
-  font-size: clamp(13px, 1.05vw, 18px);
+  font-size: clamp(16px, 1.26vw, 22px);
   letter-spacing: 0.06em;
   cursor: pointer;
   backdrop-filter: blur(8px);
@@ -494,18 +501,18 @@ html, body {
   cursor: pointer;
 }
 
-/* LIST popup — ≈70% of prior operator UI size; touch floors ≥44px */
+/* LIST popup — 120% of audited operator sizes; touch targets ≈53px */
 .v4-queue-panel {
   position: absolute;
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: min(770px, calc(100vw - 34px));
-  max-height: min(602px, calc(100dvh - 34px), calc(100vh - 34px));
+  width: min(924px, calc(100vw - 28px));
+  max-height: min(722px, calc(100dvh - 28px), calc(100vh - 28px));
   z-index: 50;
   background: rgba(8, 12, 18, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 11px;
+  border-radius: 13px;
   padding: 0;
   color: #f2f4f8;
   backdrop-filter: blur(10px);
@@ -514,26 +521,26 @@ html, body {
   gap: 0;
   direction: rtl;
   overflow: hidden;
-  box-shadow: 0 11px 34px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 13px 41px rgba(0, 0, 0, 0.45);
 }
 .v4-queue-panel[hidden] { display: none !important; }
 .v4-queue-head {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   font-family: "Cairo", sans-serif;
-  padding: 8px 10px;
+  padding: 10px 12px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 .v4-queue-head strong {
   font-family: "Rajdhani", "Cairo", sans-serif;
   letter-spacing: 0.08em;
-  font-size: clamp(0.74rem, 1.1vw, 0.88rem);
+  font-size: clamp(0.89rem, 1.32vw, 1.06rem);
 }
 .v4-queue-meta {
   opacity: 0.75;
-  font-size: clamp(11px, 0.85vw, 13px);
+  font-size: clamp(13px, 1.02vw, 16px);
   margin-inline-end: auto;
   white-space: nowrap;
 }
@@ -542,12 +549,12 @@ html, body {
   border: 1px solid rgba(255, 255, 255, 0.22);
   background: rgba(255, 255, 255, 0.08);
   color: #fff;
-  font-size: 17px;
+  font-size: 20px;
   line-height: 1;
   cursor: pointer;
-  min-width: 44px;
-  min-height: 44px;
-  border-radius: 8px;
+  min-width: 53px;
+  min-height: 53px;
+  border-radius: 10px;
   touch-action: manipulation;
 }
 .v4-queue-add {
@@ -561,12 +568,12 @@ html, body {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-  padding: 8px 10px;
+  padding: 10px 12px;
 }
 .v4-queue-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(clamp(112px, 9.8vw, 154px), 1fr));
-  gap: clamp(8px, 0.84vw, 13px);
+  grid-template-columns: repeat(auto-fill, minmax(clamp(134px, 11.76vw, 185px), 1fr));
+  gap: clamp(10px, 1.01vw, 16px);
   align-content: start;
 }
 .v4-queue-cell {
@@ -576,14 +583,14 @@ html, body {
   align-items: center;
   justify-content: center;
   gap: 0;
-  padding: 18px 7px 8px;
-  border-radius: 8px;
+  padding: 22px 8px 10px;
+  border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.05);
   color: inherit;
   text-align: center;
   font-family: "Cairo", sans-serif;
-  min-height: 56px;
+  min-height: 67px;
   touch-action: manipulation;
   direction: ltr;
   unicode-bidi: isolate;
@@ -607,32 +614,32 @@ html, body {
 }
 .v4-queue-badges {
   position: absolute;
-  top: 4px;
-  left: 6px;
-  right: 36px;
+  top: 5px;
+  left: 7px;
+  right: 43px;
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 5px;
   align-items: flex-start;
   pointer-events: none;
   z-index: 5;
 }
 .v4-q-active {
-  font-size: clamp(9px, 0.7vw, 11px);
+  font-size: clamp(11px, 0.84vw, 13px);
   font-weight: 800;
   letter-spacing: 0.06em;
   color: #1a1408;
   background: rgba(255, 210, 90, 0.95);
-  border-radius: 4px;
-  padding: 2px 5px;
+  border-radius: 5px;
+  padding: 2px 6px;
 }
 .v4-q-sold,
 .v4-q-available {
-  font-size: clamp(9px, 0.7vw, 11px);
+  font-size: clamp(11px, 0.84vw, 13px);
   font-weight: 800;
   letter-spacing: 0.06em;
-  border-radius: 4px;
-  padding: 2px 5px;
+  border-radius: 5px;
+  padding: 2px 6px;
   pointer-events: none;
   user-select: none;
 }
@@ -646,17 +653,17 @@ html, body {
 }
 .v4-q-del {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  top: 5px;
+  right: 5px;
   left: auto;
   z-index: 6;
-  width: 44px;
-  height: 44px;
+  width: 53px;
+  height: 53px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 10px;
   background: rgba(0, 0, 0, 0.55);
   color: #fff;
-  font-size: 18px;
+  font-size: 22px;
   line-height: 1;
   cursor: pointer;
   touch-action: manipulation;
@@ -664,9 +671,9 @@ html, body {
 .v4-q-del:hover { background: rgba(160, 40, 40, 0.9); }
 .v4-mini-plate {
   position: relative;
-  width: clamp(104px, 8.4vw, 147px);
+  width: clamp(125px, 10.08vw, 176px);
   max-width: 100%;
-  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.35));
+  filter: drop-shadow(0 4px 7px rgba(0, 0, 0, 0.35));
   pointer-events: none;
   direction: ltr;
   unicode-bidi: isolate;
@@ -693,38 +700,38 @@ html, body {
   gap: 0.04em;
 }
 .v4-queue-err {
-  margin: 8px;
+  margin: 10px;
   text-align: center;
   opacity: 0.85;
-  font-size: 13px;
+  font-size: 16px;
 }
-.v4-q-type { font-size: 10px; opacity: 0.7; text-transform: uppercase; }
-.v4-q-code, .v4-q-num { font-family: "Oswald", "Rajdhani", sans-serif; font-weight: 700; font-size: 13px; }
+.v4-q-type { font-size: 12px; opacity: 0.7; text-transform: uppercase; }
+.v4-q-code, .v4-q-num { font-family: "Oswald", "Rajdhani", sans-serif; font-weight: 700; font-size: 16px; }
 .v4-queue-pager {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 11px;
+  gap: 13px;
   font-family: "Rajdhani", sans-serif;
-  font-size: clamp(12px, 0.9vw, 14px);
-  padding: 7px 10px 8px;
+  font-size: clamp(14px, 1.08vw, 17px);
+  padding: 8px 12px 10px;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 .v4-queue-pager button {
-  min-width: 44px;
-  min-height: 44px;
-  border-radius: 7px;
+  min-width: 53px;
+  min-height: 53px;
+  border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.25);
   background: rgba(255, 255, 255, 0.08);
   color: #fff;
-  font-size: 16px;
+  font-size: 19px;
   cursor: pointer;
   touch-action: manipulation;
 }
 .v4-queue-pager button:disabled { opacity: 0.35; cursor: default; }
 
-/* Add New Plate dialog — ≈70% of prior size; keyboard-safe via visualViewport JS */
+/* Add New Plate dialog — 120% of audit; keyboard-safe via visualViewport JS */
 .v4-dialog {
   position: absolute;
   inset: 0;
@@ -732,17 +739,17 @@ html, body {
   background: rgba(0, 0, 0, 0.5);
   display: grid;
   place-items: center;
-  padding: max(8px, env(safe-area-inset-top, 0px)) 11px max(8px, env(safe-area-inset-bottom, 0px));
+  padding: max(10px, env(safe-area-inset-top, 0px)) 13px max(10px, env(safe-area-inset-bottom, 0px));
   overscroll-behavior: contain;
   box-sizing: border-box;
 }
 .v4-dialog[hidden] { display: none !important; }
 .v4-dialog-card {
-  width: min(364px, calc(100% - 17px));
-  max-height: min(504px, calc(100% - 17px));
+  width: min(437px, calc(100% - 14px));
+  max-height: min(605px, calc(100% - 14px));
   background: #141a24;
   border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 11px;
+  border-radius: 13px;
   padding: 0;
   color: #f4f6fa;
   display: flex;
@@ -750,28 +757,28 @@ html, body {
   font-family: "Cairo", sans-serif;
   direction: rtl;
   overflow: hidden;
-  box-shadow: 0 13px 28px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.5);
 }
 .v4-dialog-head {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 10px 11px;
+  gap: 7px;
+  padding: 12px 13px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.1);
 }
 .v4-dialog-head h3 {
   margin: 0;
-  font-size: clamp(0.77rem, 1.5vw, 0.95rem);
+  font-size: clamp(0.92rem, 1.8vw, 1.14rem);
 }
 .v4-dialog-x {
   border: 0;
   background: transparent;
   color: #fff;
-  font-size: 20px;
-  min-width: 44px;
-  min-height: 44px;
+  font-size: 24px;
+  min-width: 53px;
+  min-height: 53px;
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -781,47 +788,47 @@ html, body {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
-  padding: 10px 11px;
+  padding: 12px 13px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 .v4-dialog-card label {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: clamp(0.75rem, 1.1vw, 0.85rem);
+  gap: 5px;
+  font-size: clamp(0.9rem, 1.32vw, 1.02rem);
 }
 .v4-dialog-card input,
 .v4-dialog-card select {
-  min-height: 44px;
-  border-radius: 7px;
+  min-height: 53px;
+  border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.22);
   background: rgba(255, 255, 255, 0.08);
   color: #fff;
-  padding: 7px 8px;
-  font-size: 0.9rem;
+  padding: 8px 10px;
+  font-size: 1.08rem;
 }
 .v4-dialog-actions {
   flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
+  gap: 8px;
   justify-content: flex-start;
-  padding: 8px 11px 11px;
+  padding: 10px 13px 13px;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(0, 0, 0, 0.2);
 }
 .v4-dialog-actions button {
-  min-height: 44px;
-  min-width: 77px;
-  border-radius: 7px;
+  min-height: 53px;
+  min-width: 92px;
+  border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.25);
   background: rgba(255, 255, 255, 0.1);
   color: #fff;
   cursor: pointer;
   font-family: inherit;
-  font-size: 0.9rem;
+  font-size: 1.08rem;
   touch-action: manipulation;
   flex: 1 1 auto;
 }
@@ -840,141 +847,110 @@ html, body {
 .v4-dialog-actions button[hidden] {
   display: none !important;
 }
-.v4-dialog-error { color: #ff9b9b; margin: 0; font-size: 0.8rem; }
+.v4-dialog-error { color: #ff9b9b; margin: 0; font-size: 0.96rem; }
 .v4-dialog-error.is-success { color: #9dffc0; }
 
 /*
-  Tablet / coarse-pointer operator UI — ≈70% of prior tablet sizes.
-  Touch targets floored at 44px.
+  Operator tablet UI — 120% of audited baseline sizes.
+  Custom properties keep landscape / portrait / coarse overrides consistent.
+  Requires .v4-op-chrome as a <body> child (see interactive-controls.js).
 */
+body[data-can-operate="1"] {
+  --v4-op-touch: 53px;
+  --v4-list-w: min(952px, 74.4vw);
+  --v4-list-min-h: min(521px, 60dvh, 60vh);
+  --v4-list-max-h: min(689px, 72dvh, 72vh);
+  --v4-dialog-w: min(538px, 60vw);
+  --v4-dialog-max-h: min(605px, calc(100% - 14px));
+  --v4-act-min-w: clamp(106px, 10.08vw, 142px);
+  --v4-act-min-h: 53px;
+  --v4-act-fs: clamp(17px, 1.68vw, 22px);
+  --v4-toolbar-gap: clamp(12px, 1.68vw, 20px);
+}
+body[data-can-operate="1"] .v4-queue-panel {
+  width: var(--v4-list-w);
+  min-height: var(--v4-list-min-h);
+  max-height: var(--v4-list-max-h);
+}
+body[data-can-operate="1"] .v4-dialog-card {
+  width: var(--v4-dialog-w);
+  max-height: var(--v4-dialog-max-h);
+}
+body[data-can-operate="1"] .v4-act {
+  min-width: var(--v4-act-min-w);
+  min-height: var(--v4-act-min-h);
+  font-size: var(--v4-act-fs);
+  border-radius: 13px;
+}
+body[data-can-operate="1"] .v4-broadcast-actions {
+  gap: var(--v4-toolbar-gap);
+}
+body[data-can-operate="1"] .v4-dialog-card input,
+body[data-can-operate="1"] .v4-dialog-card select {
+  min-height: var(--v4-op-touch);
+}
+body[data-can-operate="1"] .v4-dialog-actions button {
+  min-height: var(--v4-op-touch);
+}
+body[data-can-operate="1"] .v4-queue-add,
+body[data-can-operate="1"] .v4-queue-close,
+body[data-can-operate="1"] .v4-queue-pager button,
+body[data-can-operate="1"] .v4-dialog-x {
+  min-width: var(--v4-op-touch);
+  min-height: var(--v4-op-touch);
+}
+body[data-can-operate="1"] .v4-q-del {
+  width: var(--v4-op-touch);
+  height: var(--v4-op-touch);
+}
+body[data-can-operate="1"] .v4-plate-nav {
+  width: var(--v4-op-touch);
+  min-width: var(--v4-op-touch);
+}
+
 @media (pointer: coarse), (hover: none) {
-  .v4-act {
-    min-width: clamp(88px, 9.8vw, 118px);
-    min-height: 44px;
-    font-size: clamp(14px, 1.5vw, 20px);
-    border-radius: 11px;
-    gap: 0;
+  body[data-can-operate="1"] .v4-queue-panel {
+    width: var(--v4-list-w);
+    max-height: var(--v4-list-max-h);
   }
-  .v4-broadcast-actions {
-    gap: clamp(10px, 1.4vw, 17px);
-  }
-  .v4-plate-nav {
-    min-width: 44px;
-    border-radius: 11px;
-  }
-  .v4-queue-panel {
-    width: min(896px, 63vw);
-    max-height: min(630px, 62dvh, 62vh);
-  }
-  .v4-queue-grid {
-    grid-template-columns: repeat(auto-fill, minmax(clamp(119px, 11vw, 161px), 1fr));
-    gap: clamp(10px, 1vw, 14px);
-  }
-  .v4-q-active,
-  .v4-q-sold,
-  .v4-q-available {
-    font-size: 10px;
-    padding: 3px 6px;
-  }
-  .v4-q-del {
-    width: 44px;
-    height: 44px;
-    font-size: 18px;
-  }
-  .v4-queue-add,
-  .v4-queue-close,
-  .v4-queue-pager button {
-    min-width: 44px;
-    min-height: 44px;
-  }
-  .v4-dialog-card {
-    width: min(448px, 64vw);
-    max-height: min(546px, calc(100% - 11px));
-  }
-  .v4-dialog-card input,
-  .v4-dialog-card select {
-    min-height: 44px;
-    font-size: 0.95rem;
-  }
-  .v4-dialog-actions button {
-    min-height: 44px;
-    font-size: 0.95rem;
+  body[data-can-operate="1"] .v4-queue-grid {
+    grid-template-columns: repeat(auto-fill, minmax(clamp(143px, 13.2vw, 193px), 1fr));
+    gap: clamp(12px, 1.2vw, 17px);
   }
 }
 
-/* Typical Android tablet landscape (Honor 1280×800, 1024×768, etc.) */
-@media (min-width: 900px) and (max-width: 1600px) and (max-height: 1000px) {
-  .v4-queue-panel {
-    width: min(896px, 62vw);
-    min-height: min(434px, 50dvh, 50vh);
-    max-height: min(574px, 60dvh, 60vh);
+/* Portrait tablets / narrow operator viewports */
+@media (orientation: portrait) and (max-width: 1100px) {
+  body[data-can-operate="1"] {
+    --v4-list-w: min(773px, 79.2vw);
+    --v4-list-max-h: min(1008px, 75.6dvh, 75.6vh);
+    --v4-dialog-w: min(538px, 79.2vw);
   }
-  .v4-queue-meta,
-  .v4-queue-pager {
-    font-size: 12px;
-  }
-  .v4-act {
-    min-width: clamp(88px, 8.4vw, 118px);
-    min-height: 44px;
-    font-size: clamp(14px, 1.4vw, 18px);
-    border-radius: 11px;
-  }
-  .v4-broadcast-actions {
-    gap: clamp(10px, 1.4vw, 17px);
-  }
-  .v4-dialog-card {
-    width: min(448px, 50vw);
-  }
-  .v4-dialog-card input,
-  .v4-dialog-card select {
-    min-height: 44px;
-  }
-  .v4-dialog-actions button {
-    min-height: 44px;
-  }
-}
-
-@media (min-width: 900px) and (orientation: landscape) and (pointer: coarse) {
-  .v4-queue-panel {
-    width: min(896px, 62vw);
-    min-height: min(434px, 50dvh, 50vh);
-    max-height: min(574px, 60dvh, 60vh);
-  }
-}
-
-/* Portrait tablets */
-@media (orientation: portrait) and (max-width: 1000px) {
-  .v4-queue-panel {
-    width: min(644px, 66vw);
-    max-height: min(840px, 63dvh, 63vh);
-  }
-  .v4-queue-grid {
-    grid-template-columns: repeat(auto-fill, minmax(clamp(105px, 20vw, 147px), 1fr));
-  }
-  .v4-dialog-card {
-    width: min(448px, 66vw);
+  body[data-can-operate="1"] .v4-queue-grid {
+    grid-template-columns: repeat(auto-fill, minmax(clamp(126px, 24vw, 176px), 1fr));
   }
 }
 
 /* Narrow phones — keep usable, avoid overflow */
 @media (max-width: 600px) {
-  .v4-queue-panel {
-    width: calc(100vw - 12px);
-    max-height: calc(100dvh - 12px);
+  body[data-can-operate="1"] {
+    --v4-list-w: calc(100vw - 12px);
+    --v4-list-min-h: 0;
+    --v4-list-max-h: calc(100dvh - 12px);
+    --v4-dialog-w: calc(100% - 10px);
+    --v4-act-min-w: 86px;
+    --v4-act-min-h: 53px;
+    --v4-act-fs: 16px;
+  }
+  body[data-can-operate="1"] .v4-queue-panel {
     max-height: calc(100vh - 12px);
   }
-  .v4-queue-grid {
-    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-    gap: 7px;
+  body[data-can-operate="1"] .v4-queue-grid {
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    gap: 8px;
   }
-  .v4-act {
-    min-width: 72px;
-    min-height: 44px;
-    font-size: 13px;
-    padding: 7px 9px;
-  }
-  .v4-dialog-card {
-    width: calc(100% - 10px);
+  body[data-can-operate="1"] .v4-act {
+    padding: 8px 11px;
   }
 }
 
