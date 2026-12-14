@@ -413,8 +413,8 @@ body[data-can-operate="1"] > .v4-op-chrome {
 .v4-plate-nav {
   position: absolute;
   z-index: 41;
-  width: 53px;
-  height: 60px;
+  width: 44px;
+  height: 50px;
   border: 0;
   padding: 0;
   margin: 0;
@@ -470,16 +470,16 @@ body[data-can-operate="1"] > .v4-op-chrome {
   pointer-events: auto;
 }
 .v4-act {
-  min-width: clamp(106px, 7.56vw, 125px);
-  min-height: clamp(53px, 5.04vh, 58px);
-  padding: clamp(10px, 1.2vh, 13px) clamp(16px, 1.32vw, 24px);
-  border-radius: 12px;
+  min-width: clamp(85px, 6.05vw, 100px);
+  min-height: clamp(44px, 4vh, 48px);
+  padding: clamp(7px, 0.9vh, 10px) clamp(12px, 1vw, 18px);
+  border-radius: 10px;
   border: 2px solid rgba(255, 220, 120, 0.7);
   background: rgba(8, 12, 20, 0.88);
   color: #fff7e6;
   font-family: "Rajdhani", "Cairo", sans-serif;
   font-weight: 700;
-  font-size: clamp(16px, 1.26vw, 22px);
+  font-size: clamp(13px, 1vw, 18px);
   letter-spacing: 0.06em;
   cursor: pointer;
   backdrop-filter: blur(8px);
@@ -552,8 +552,8 @@ body[data-can-operate="1"] > .v4-op-chrome {
   font-size: 20px;
   line-height: 1;
   cursor: pointer;
-  min-width: 53px;
-  min-height: 53px;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 10px;
   touch-action: manipulation;
 }
@@ -572,8 +572,8 @@ body[data-can-operate="1"] > .v4-op-chrome {
 }
 .v4-queue-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(clamp(134px, 11.76vw, 185px), 1fr));
-  gap: clamp(10px, 1.01vw, 16px);
+  grid-template-columns: repeat(auto-fill, minmax(clamp(107px, 9.4vw, 148px), 1fr));
+  gap: clamp(8px, 0.8vw, 13px);
   align-content: start;
 }
 .v4-queue-cell {
@@ -657,13 +657,13 @@ body[data-can-operate="1"] > .v4-op-chrome {
   right: 5px;
   left: auto;
   z-index: 6;
-  width: 53px;
-  height: 53px;
+  width: 44px;
+  height: 44px;
   border: 0;
   border-radius: 10px;
   background: rgba(0, 0, 0, 0.55);
   color: #fff;
-  font-size: 22px;
+  font-size: 18px;
   line-height: 1;
   cursor: pointer;
   touch-action: manipulation;
@@ -671,9 +671,9 @@ body[data-can-operate="1"] > .v4-op-chrome {
 .v4-q-del:hover { background: rgba(160, 40, 40, 0.9); }
 .v4-mini-plate {
   position: relative;
-  width: clamp(125px, 10.08vw, 176px);
+  width: clamp(100px, 8.06vw, 141px);
   max-width: 100%;
-  filter: drop-shadow(0 4px 7px rgba(0, 0, 0, 0.35));
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.35));
   pointer-events: none;
   direction: ltr;
   unicode-bidi: isolate;
@@ -719,8 +719,8 @@ body[data-can-operate="1"] > .v4-op-chrome {
   border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 .v4-queue-pager button {
-  min-width: 53px;
-  min-height: 53px;
+  min-width: 44px;
+  min-height: 44px;
   border-radius: 8px;
   border: 1px solid rgba(255, 255, 255, 0.25);
   background: rgba(255, 255, 255, 0.08);
@@ -745,11 +745,11 @@ body[data-can-operate="1"] > .v4-op-chrome {
 }
 .v4-dialog[hidden] { display: none !important; }
 .v4-dialog-card {
-  width: min(437px, calc(100% - 14px));
-  max-height: min(605px, calc(100% - 14px));
+  width: min(377px, calc(100% - 14px));
+  max-height: min(397px, calc(100% - 14px));
   background: #141a24;
   border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 13px;
+  border-radius: 10px;
   padding: 0;
   color: #f4f6fa;
   display: flex;
@@ -776,9 +776,9 @@ body[data-can-operate="1"] > .v4-op-chrome {
   border: 0;
   background: transparent;
   color: #fff;
-  font-size: 24px;
-  min-width: 53px;
-  min-height: 53px;
+  font-size: 20px;
+  min-width: 44px;
+  min-height: 44px;
   cursor: pointer;
   touch-action: manipulation;
 }
@@ -801,13 +801,13 @@ body[data-can-operate="1"] > .v4-op-chrome {
 }
 .v4-dialog-card input,
 .v4-dialog-card select {
-  min-height: 53px;
-  border-radius: 8px;
+  min-height: 44px;
+  border-radius: 7px;
   border: 1px solid rgba(255, 255, 255, 0.22);
   background: rgba(255, 255, 255, 0.08);
   color: #fff;
-  padding: 8px 10px;
-  font-size: 1.08rem;
+  padding: 6px 7px;
+  font-size: 0.9rem;
 }
 .v4-dialog-actions {
   flex: 0 0 auto;
@@ -820,15 +820,15 @@ body[data-can-operate="1"] > .v4-op-chrome {
   background: rgba(0, 0, 0, 0.2);
 }
 .v4-dialog-actions button {
-  min-height: 53px;
-  min-width: 92px;
-  border-radius: 8px;
+  min-height: 44px;
+  min-width: 70px;
+  border-radius: 7px;
   border: 1px solid rgba(255, 255, 255, 0.25);
   background: rgba(255, 255, 255, 0.1);
   color: #fff;
   cursor: pointer;
   font-family: inherit;
-  font-size: 1.08rem;
+  font-size: 0.9rem;
   touch-action: manipulation;
   flex: 1 1 auto;
 }
@@ -851,21 +851,21 @@ body[data-can-operate="1"] > .v4-op-chrome {
 .v4-dialog-error.is-success { color: #9dffc0; }
 
 /*
-  Operator tablet UI — 120% of audited baseline sizes.
-  Custom properties keep landscape / portrait / coarse overrides consistent.
+  Operator tablet UI — from a5a3cb0 120% sizes:
+  LIST ×0.8, Add dialog ×0.7, toolbar/touch ×0.8 (floor 44px).
   Requires .v4-op-chrome as a <body> child (see interactive-controls.js).
 */
 body[data-can-operate="1"] {
-  --v4-op-touch: 53px;
-  --v4-list-w: min(952px, 74.4vw);
-  --v4-list-min-h: min(521px, 60dvh, 60vh);
-  --v4-list-max-h: min(689px, 72dvh, 72vh);
-  --v4-dialog-w: min(538px, 60vw);
-  --v4-dialog-max-h: min(605px, calc(100% - 14px));
-  --v4-act-min-w: clamp(106px, 10.08vw, 142px);
-  --v4-act-min-h: 53px;
-  --v4-act-fs: clamp(17px, 1.68vw, 22px);
-  --v4-toolbar-gap: clamp(12px, 1.68vw, 20px);
+  --v4-op-touch: 44px;
+  --v4-list-w: min(762px, 59.52vw);
+  --v4-list-min-h: min(417px, 48dvh, 48vh);
+  --v4-list-max-h: min(551px, 57.6dvh, 57.6vh);
+  --v4-dialog-w: min(377px, 42vw);
+  --v4-dialog-max-h: min(397px, calc(100% - 14px));
+  --v4-act-min-w: clamp(85px, 8.064vw, 114px);
+  --v4-act-min-h: 44px;
+  --v4-act-fs: clamp(14px, 1.344vw, 18px);
+  --v4-toolbar-gap: clamp(10px, 1.344vw, 16px);
 }
 body[data-can-operate="1"] .v4-queue-panel {
   width: var(--v4-list-w);
@@ -875,22 +875,49 @@ body[data-can-operate="1"] .v4-queue-panel {
 body[data-can-operate="1"] .v4-dialog-card {
   width: var(--v4-dialog-w);
   max-height: var(--v4-dialog-max-h);
+  border-radius: 10px;
+}
+body[data-can-operate="1"] .v4-dialog-head {
+  padding: 8px 9px;
+  gap: 5px;
+}
+body[data-can-operate="1"] .v4-dialog-head h3 {
+  font-size: clamp(0.78rem, 1.26vw, 0.95rem);
+}
+body[data-can-operate="1"] .v4-dialog-body {
+  padding: 8px 9px;
+  gap: 7px;
+}
+body[data-can-operate="1"] .v4-dialog-card label {
+  gap: 3px;
+  font-size: clamp(0.72rem, 1vw, 0.85rem);
+}
+body[data-can-operate="1"] .v4-dialog-card input,
+body[data-can-operate="1"] .v4-dialog-card select {
+  min-height: var(--v4-op-touch);
+  padding: 6px 7px;
+  font-size: 0.9rem;
+  border-radius: 7px;
+}
+body[data-can-operate="1"] .v4-dialog-actions {
+  gap: 6px;
+  padding: 7px 9px 9px;
+}
+body[data-can-operate="1"] .v4-dialog-actions button {
+  min-height: var(--v4-op-touch);
+  min-width: 70px;
+  font-size: 0.9rem;
+  border-radius: 7px;
 }
 body[data-can-operate="1"] .v4-act {
   min-width: var(--v4-act-min-w);
   min-height: var(--v4-act-min-h);
   font-size: var(--v4-act-fs);
-  border-radius: 13px;
+  border-radius: 10px;
+  padding: clamp(7px, 0.9vh, 10px) clamp(12px, 1vw, 18px);
 }
 body[data-can-operate="1"] .v4-broadcast-actions {
   gap: var(--v4-toolbar-gap);
-}
-body[data-can-operate="1"] .v4-dialog-card input,
-body[data-can-operate="1"] .v4-dialog-card select {
-  min-height: var(--v4-op-touch);
-}
-body[data-can-operate="1"] .v4-dialog-actions button {
-  min-height: var(--v4-op-touch);
 }
 body[data-can-operate="1"] .v4-queue-add,
 body[data-can-operate="1"] .v4-queue-close,
@@ -914,20 +941,20 @@ body[data-can-operate="1"] .v4-plate-nav {
     max-height: var(--v4-list-max-h);
   }
   body[data-can-operate="1"] .v4-queue-grid {
-    grid-template-columns: repeat(auto-fill, minmax(clamp(143px, 13.2vw, 193px), 1fr));
-    gap: clamp(12px, 1.2vw, 17px);
+    grid-template-columns: repeat(auto-fill, minmax(clamp(114px, 10.56vw, 154px), 1fr));
+    gap: clamp(10px, 0.96vw, 14px);
   }
 }
 
 /* Portrait tablets / narrow operator viewports */
 @media (orientation: portrait) and (max-width: 1100px) {
   body[data-can-operate="1"] {
-    --v4-list-w: min(773px, 79.2vw);
-    --v4-list-max-h: min(1008px, 75.6dvh, 75.6vh);
-    --v4-dialog-w: min(538px, 79.2vw);
+    --v4-list-w: min(618px, 63.36vw);
+    --v4-list-max-h: min(806px, 60.5dvh, 60.5vh);
+    --v4-dialog-w: min(377px, 55.44vw);
   }
   body[data-can-operate="1"] .v4-queue-grid {
-    grid-template-columns: repeat(auto-fill, minmax(clamp(126px, 24vw, 176px), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(clamp(101px, 19.2vw, 141px), 1fr));
   }
 }
 
@@ -938,19 +965,19 @@ body[data-can-operate="1"] .v4-plate-nav {
     --v4-list-min-h: 0;
     --v4-list-max-h: calc(100dvh - 12px);
     --v4-dialog-w: calc(100% - 10px);
-    --v4-act-min-w: 86px;
-    --v4-act-min-h: 53px;
-    --v4-act-fs: 16px;
+    --v4-act-min-w: 72px;
+    --v4-act-min-h: 44px;
+    --v4-act-fs: 13px;
   }
   body[data-can-operate="1"] .v4-queue-panel {
     max-height: calc(100vh - 12px);
   }
   body[data-can-operate="1"] .v4-queue-grid {
-    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
-    gap: 8px;
+    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+    gap: 7px;
   }
   body[data-can-operate="1"] .v4-act {
-    padding: 8px 11px;
+    padding: 7px 9px;
   }
 }
 

@@ -1273,11 +1273,13 @@ class LiveV4QueueAndInteractiveTests(TestCase):
         resp = self.client.get(url)
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "canOperate: false")
+        self.assertContains(resp, 'width=1920, height=1080')
         self.assertNotContains(resp, str(self.session.operator_token))
         op_url = url + f"?op={self.session.operator_token}"
         op_resp = self.client.get(op_url)
         self.assertContains(op_resp, "canOperate: true")
         self.assertContains(op_resp, "interactive-controls.js")
+        self.assertContains(op_resp, "width=device-width")
         # Page may embed token for JS after ?op=, but initialState JSON must not
         self.assertNotIn(
             f'"operator_token": "{self.session.operator_token}"',
@@ -1458,6 +1460,9 @@ class LiveV4QueueAndInteractiveTests(TestCase):
             encoding="utf-8"
         )
         css = (root / "static" / "live_v4" / "css" / "broadcast.css").read_text(encoding="utf-8")
+        tpl = (root / "templates" / "plates" / "live_display_v4.html").read_text(
+            encoding="utf-8"
+        )
         self.assertIn(">LIST</button>", js)
         self.assertNotIn(">قائمة</button>", js)
         self.assertIn("v4-plate-nav", js)
@@ -1488,8 +1493,22 @@ class LiveV4QueueAndInteractiveTests(TestCase):
         self.assertIn(".v4-plate-nav", css)
         self.assertIn(".v4-mini-plate", css)
         self.assertIn("page_size=15", js)
-        self.assertIn("min(940px", css)
-        self.assertIn("min(820px", css)
+        self.assertIn("position: fixed", css)
+        self.assertIn("visualViewport", js)
+        self.assertIn("miniPlateWidthPx", js)
+        self.assertIn("document.body", js)
+        self.assertIn("59.52vw", css)
+        self.assertIn("data-can-operate", css)
+        self.assertIn("pointer: coarse", css)
+        self.assertIn("min-height: 44px", css)
+        self.assertIn("--v4-op-touch", css)
+        self.assertIn("min(377px", css)
+        self.assertIn("ensureChromeOnBody", js)
+        self.assertIn("document.body", js)
+        self.assertIn("NAV_WIDTH_PX = 44", js)
+        self.assertNotIn("Inside stage-scaler so MIN/SOLD/LIST", js)
+        self.assertNotIn("maximum-scale=1", tpl)
+        self.assertIn("width=device-width, initial-scale=1, viewport-fit=cover", tpl)
 
     def test_select_navigate_add_edit_do_not_change_sale_flags(self):
         from .models import LiveAuctionQueueEntry

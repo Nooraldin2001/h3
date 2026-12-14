@@ -9,8 +9,8 @@
 
   const NAV_COOLDOWN_MS = 450;
   const ACTION_COOLDOWN_MS = 650;
-  const NAV_GAP_PX = 12;
-  const NAV_WIDTH_PX = 53;
+  const NAV_GAP_PX = 10;
+  const NAV_WIDTH_PX = 44;
   let navLockUntil = 0;
   let actionLockUntil = 0;
   let dialogOpen = false;
@@ -155,16 +155,16 @@
     const plateTop = rect.top - offsetY;
     const plateMidY = plateTop + rect.height / 2;
     const plateCenterX = plateLeft + rect.width / 2;
-    const navW = Math.max(NAV_WIDTH_PX, Math.round(rect.height * 0.101));
+    const navW = Math.max(NAV_WIDTH_PX, Math.round(rect.height * 0.081));
 
     if (actions) {
       actions.style.left = `${Math.round(plateCenterX)}px`;
-      actions.style.top = `${Math.round(plateTop + rect.height + 10)}px`;
+      actions.style.top = `${Math.round(plateTop + rect.height + 8)}px`;
       actions.style.bottom = "auto";
       actions.style.transform = "translateX(-50%)";
     }
 
-    const navH = Math.max(58, Math.min(rect.height, Math.round(rect.height * 0.55)));
+    const navH = Math.max(48, Math.min(rect.height, Math.round(rect.height * 0.55)));
     const navTop = Math.round(plateMidY - navH / 2);
 
     if (leftNav) {
@@ -203,7 +203,11 @@
     dlg.style.width = `${Math.round(vv.width)}px`;
     dlg.style.bottom = "auto";
     dlg.style.right = "auto";
-    card.style.maxHeight = `${Math.max(200, h - 16)}px`;
+    // Cap to CSS design max (~424px) so keyboard layout cannot inflate the card.
+    card.style.maxHeight = "";
+    const cssMax = parseFloat(getComputedStyle(card).maxHeight);
+    const designCap = Number.isFinite(cssMax) && cssMax > 0 ? cssMax : 397;
+    card.style.maxHeight = `${Math.max(200, Math.min(designCap, h - 16))}px`;
     const focused = dlg.querySelector("input:focus, select:focus, textarea:focus");
     if (focused && typeof focused.scrollIntoView === "function") {
       focused.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -213,11 +217,11 @@
   function miniPlateWidthPx() {
     const panel = document.getElementById("v4-queue-panel");
     const w = panel?.clientWidth || global.innerWidth || 1024;
-    // Prefer ~5 columns when space allows; 120% of audited mini range.
-    const cols = w >= 924 ? 5 : w >= 689 ? 4 : w >= 470 ? 3 : 2;
-    const gutter = 13;
-    const pad = 24;
-    return Math.max(120, Math.min(185, Math.floor((w - pad - gutter * (cols - 1)) / cols)));
+    // Prefer 5 columns; fall back to 4 when LIST is ~20% smaller than a5a3cb0.
+    const cols = w >= 740 ? 5 : w >= 551 ? 4 : w >= 376 ? 3 : 2;
+    const gutter = 10;
+    const pad = 19;
+    return Math.max(96, Math.min(148, Math.floor((w - pad - gutter * (cols - 1)) / cols)));
   }
 
   function bindNavReveal(btn) {
