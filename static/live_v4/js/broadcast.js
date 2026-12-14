@@ -23,16 +23,26 @@
     const scaler = document.getElementById("stage-scaler");
     const wrap = document.querySelector(".stage-scale");
     if (!scaler) return;
-    const sx = window.innerWidth / 1920;
-    const sy = window.innerHeight / 1080;
-    const s = Math.min(1, sx, sy);
+    const vw = window.innerWidth || 1920;
+    const vh = window.innerHeight || 1080;
+    const sx = vw / 1920;
+    const sy = vh / 1080;
+    // Operator tablet/mobile: cover so the studio background fills the screen.
+    // OBS / read-only display: contain (letterbox) to avoid cropping the frame.
+    const canOperate = document.body?.getAttribute("data-can-operate") === "1";
+    const s = canOperate ? Math.max(sx, sy) : Math.min(1, sx, sy);
     scaler.style.width = "1920px";
     scaler.style.height = "1080px";
-    scaler.style.transformOrigin = "top center";
-    scaler.style.transform = s < 0.999 ? `scale(${s})` : "none";
+    scaler.style.transformOrigin = "center center";
+    scaler.style.transform = Math.abs(s - 1) < 0.001 ? "none" : `scale(${s})`;
     if (wrap) {
-      wrap.style.height = `${Math.ceil(1080 * s)}px`;
+      wrap.style.width = "100%";
+      wrap.style.height = "100%";
+      wrap.style.minHeight = "100%";
       wrap.style.overflow = "hidden";
+      wrap.style.display = "flex";
+      wrap.style.alignItems = "center";
+      wrap.style.justifyContent = "center";
     }
   }
 

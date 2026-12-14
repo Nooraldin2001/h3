@@ -138,55 +138,53 @@
   }
 
   /**
-   * Pin nav + toolbar to the plate's on-screen box via position:fixed.
-   * Use getBoundingClientRect() directly — do NOT subtract visualViewport
-   * offsets (that drifts the toolbar during native pinch-zoom/pan).
-   * Re-run on visualViewport scroll/resize so controls stay under the plate.
+   * Pin nav + toolbar beside the plate in stage CSS px so they scale with
+   * #stage-scaler (fit-scale + browser/tablet pinch-zoom stay in sync).
    */
   function placeChromeAroundPlate(actions, leftNav, rightNav) {
     const plate = document.getElementById("plate");
     if (!plate) return;
-    const rect = plate.getBoundingClientRect();
-    if (!rect || rect.width < 8 || rect.height < 8) return;
+    const box = global.H2V4Geom?.elementStageBox?.(plate);
+    if (!box || box.w < 8 || box.h < 8) return;
 
-    const plateMidY = rect.top + rect.height / 2;
-    const plateCenterX = rect.left + rect.width / 2;
-    const navW = Math.max(NAV_WIDTH_PX, Math.round(rect.height * 0.081));
-    const gapBelow = 8;
+    const plateMidY = box.y + box.h / 2;
+    const plateCenterX = box.x + box.w / 2;
+    const navW = Math.max(NAV_WIDTH_PX, Math.round(box.h * 0.081));
+    const gapBelow = 14;
 
     if (actions) {
-      actions.style.position = "fixed";
+      actions.style.position = "absolute";
       actions.style.left = `${Math.round(plateCenterX)}px`;
-      actions.style.top = `${Math.round(rect.bottom + gapBelow)}px`;
+      actions.style.top = `${Math.round(box.y + box.h + gapBelow)}px`;
       actions.style.right = "auto";
       actions.style.bottom = "auto";
       actions.style.transform = "translateX(-50%)";
     }
 
-    const navH = Math.max(48, Math.min(rect.height, Math.round(rect.height * 0.55)));
+    const navH = Math.max(48, Math.min(box.h, Math.round(box.h * 0.55)));
     const navTop = Math.round(plateMidY - navH / 2);
 
     if (leftNav) {
-      leftNav.style.position = "fixed";
+      leftNav.style.position = "absolute";
       leftNav.style.width = `${navW}px`;
       leftNav.style.height = `${navH}px`;
       leftNav.style.top = `${navTop}px`;
-      leftNav.style.left = `${Math.round(rect.left - NAV_GAP_PX - navW)}px`;
+      leftNav.style.left = `${Math.round(box.x - NAV_GAP_PX - navW)}px`;
       leftNav.style.right = "auto";
       leftNav.style.bottom = "auto";
     }
     if (rightNav) {
-      rightNav.style.position = "fixed";
+      rightNav.style.position = "absolute";
       rightNav.style.width = `${navW}px`;
       rightNav.style.height = `${navH}px`;
       rightNav.style.top = `${navTop}px`;
-      rightNav.style.left = `${Math.round(rect.right + NAV_GAP_PX)}px`;
+      rightNav.style.left = `${Math.round(box.x + box.w + NAV_GAP_PX)}px`;
       rightNav.style.right = "auto";
       rightNav.style.bottom = "auto";
     }
   }
 
-  /** Layout viewport size (stable during pinch-zoom; visualViewport shrinks). */
+  /** Layout viewport (for LIST column orientation only). */
   function layoutViewportBox() {
     return {
       w: document.documentElement.clientWidth || global.innerWidth || 1024,
@@ -195,59 +193,46 @@
   }
 
   /**
-   * Keep Add/Edit form fixed on-screen size while pinch-zooming.
-   * Counter-scale by 1/visualViewport.scale; only shrink for soft keyboard.
+   * Add-plate form: stage-local, opaque, no inner scroll.
+   * Card height fits content within the stage; body never scrolls.
    */
   function syncEditorKeyboardLayout() {
     const dlg = document.getElementById("v4-plate-edit");
     const card = dlg?.querySelector?.(".v4-dialog-card");
+    const body = dlg?.querySelector?.(".v4-dialog-body");
     if (!dlg || dlg.hidden || !card) return;
-    const vv = global.visualViewport;
-    const scale = Math.max(0.01, vv?.scale || 1);
-    const { w: layoutW, h: layoutH } = layoutViewportBox();
-    const designW = Math.min(377, Math.max(260, layoutW - 28));
-    const designMaxH = Math.min(397, Math.max(220, layoutH - 28));
 
-    if (vv) {
-      dlg.style.position = "fixed";
-      dlg.style.top = `${Math.round(vv.offsetTop)}px`;
-      dlg.style.left = `${Math.round(vv.offsetLeft)}px`;
-      dlg.style.width = `${Math.round(vv.width)}px`;
-      dlg.style.height = `${Math.round(vv.height)}px`;
-      dlg.style.bottom = "auto";
-      dlg.style.right = "auto";
-    } else {
-      dlg.style.top = "";
-      dlg.style.left = "";
-      dlg.style.width = "";
-      dlg.style.height = "";
+    dlg.style.position = "absolute";
+    dlg.style.inset = "0";
+    dlg.style.top = "0";
+    dlg.style.left = "0";
+    dlg.style.right = "0";
+    dlg.style.bottom = "0";
+    dlg.style.width = "100%";
+    dlg.style.height = "100%";
+
+    const designW = 400;
+    card.style.width = `${designW}px`;
+    card.style.maxWidth = "calc(100% - 48px)";
+    card.style.transform = "";
+    card.style.transformOrigin = "";
+    card.style.maxHeight = "calc(100% - 48px)";
+    card.style.overflow = "hidden";
+    if (body) {
+      body.style.overflow = "hidden";
+      body.style.flex = "0 1 auto";
     }
 
-    // Soft keyboard: visual height drops without a large pinch scale.
-    const keyboardOpen = scale < 1.08 && vv && vv.height < layoutH * 0.78;
-    const availH = keyboardOpen ? Math.max(200, Math.round(vv.height - 16)) : designMaxH;
-
-    card.style.width = `${designW}px`;
-    card.style.maxWidth = `${designW}px`;
-    card.style.maxHeight = `${Math.min(designMaxH, availH)}px`;
-    card.style.transform = `scale(${1 / scale})`;
-    card.style.transformOrigin = "center center";
-
-    const focused = dlg.querySelector("input:focus, select:focus, textarea:focus");
-    if (focused && typeof focused.scrollIntoView === "function") {
-      focused.scrollIntoView({ block: "nearest", inline: "nearest" });
+    void card.offsetHeight;
+    const maxH = 1080 - 48;
+    if (card.scrollHeight > maxH) {
+      card.style.maxHeight = `${maxH}px`;
     }
   }
 
   function viewportBox() {
-    // Prefer layout size for LIST/form footprint; expose pinch scale separately.
     const layout = layoutViewportBox();
-    const vv = global.visualViewport;
-    return {
-      w: layout.w,
-      h: layout.h,
-      scale: Math.max(0.01, vv?.scale || 1),
-    };
+    return { w: layout.w, h: layout.h, scale: 1 };
   }
 
   function listGridShape(vw, vh) {
@@ -260,37 +245,32 @@
   let lastListMiniW = 0;
 
   /**
-   * Fixed LIST footprint on the physical screen.
-   * Sized from the layout viewport (not shrinking visualViewport), then
-   * counter-scaled by 1/pinch-zoom so width/height stay the same while zooming.
+   * LIST in stage CSS px: center on stage, shrink mini plates until all
+   * current-page cells fit with NO scrollbar (no overflow scroll path).
    */
   function layoutQueuePanel() {
     const panel = document.getElementById("v4-queue-panel");
     if (!panel || panel.hidden) return null;
 
-    const vv = global.visualViewport;
-    const { w: vw, h: vh, scale } = viewportBox();
+    const { w: vw, h: vh } = viewportBox();
     const { cols, rows } = listGridShape(vw, vh);
-    const margin = Math.max(12, Math.round(Math.min(vw, vh) * 0.02));
-    const maxW = Math.max(280, Math.floor(vw - margin * 2));
-    const maxH = Math.max(240, Math.floor(vh - margin * 2));
+    const STAGE_W = 1920;
+    const STAGE_H = 1080;
+    const margin = 40;
+    const maxW = STAGE_W - margin * 2;
+    const maxH = STAGE_H - margin * 2;
 
-    // Stable design width — same size on tablet regardless of pinch zoom.
-    const widthBias = vh > vw ? 0.88 : 0.6;
-    let panelW = Math.min(maxW, Math.max(300, Math.round(vw * widthBias)));
-    if (vw >= 1200) panelW = Math.min(panelW, 762);
+    const widthBias = vh > vw ? 0.92 : 0.52;
+    let panelW = Math.min(maxW, Math.max(520, Math.round(STAGE_W * widthBias)));
 
-    const cx = vv ? vv.offsetLeft + vv.width / 2 : vw / 2;
-    const cy = vv ? vv.offsetTop + vv.height / 2 : vh / 2;
-
-    panel.style.position = "fixed";
-    panel.style.left = `${Math.round(cx)}px`;
-    panel.style.top = `${Math.round(cy)}px`;
+    panel.style.position = "absolute";
+    panel.style.left = "50%";
+    panel.style.top = "50%";
     panel.style.right = "auto";
     panel.style.bottom = "auto";
-    panel.style.transform = `translate(-50%, -50%) scale(${1 / scale})`;
+    panel.style.transform = "translate(-50%, -50%)";
     panel.style.transformOrigin = "center center";
-    panel.style.zIndex = "220";
+    panel.style.zIndex = "250";
     panel.style.width = `${panelW}px`;
     panel.style.maxWidth = `${maxW}px`;
     panel.style.minWidth = "0";
@@ -309,58 +289,51 @@
 
     const gap = Math.max(4, Math.min(10, Math.round(panelW * 0.012)));
     const cellW = Math.floor((panelW - bodyPadX - gap * (cols - 1)) / cols);
-    const miniW = Math.max(56, Math.min(136, cellW - 6));
-    lastListMiniW = miniW;
+    let miniW = Math.max(48, Math.min(136, cellW - 6));
 
-    panel.style.setProperty("--v4-list-gap", `${gap}px`);
-    panel.style.setProperty("--v4-mini-w", `${miniW}px`);
-    panel.dataset.listFit = "fit";
-
-    if (grid) {
-      grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
-      grid.style.gap = `${gap}px`;
-      grid.style.alignContent = "start";
-      grid.style.alignItems = "start";
+    function applyMini(w) {
+      lastListMiniW = w;
+      panel.style.setProperty("--v4-list-gap", `${gap}px`);
+      panel.style.setProperty("--v4-mini-w", `${w}px`);
+      if (grid) {
+        grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+        grid.style.gap = `${gap}px`;
+        grid.style.alignContent = "start";
+        grid.style.alignItems = "start";
+      }
+      document.querySelectorAll("#v4-queue-grid .v4-mini-plate").forEach((el) => {
+        el.style.width = `${w}px`;
+        el.style.maxWidth = "100%";
+      });
     }
+
     if (body) {
       body.style.flex = "0 0 auto";
       body.style.minHeight = "0";
       body.style.height = "auto";
-      body.style.overflowX = "hidden";
-      body.style.overflowY = "hidden";
+      body.style.overflow = "hidden";
     }
 
-    document.querySelectorAll("#v4-queue-grid .v4-mini-plate").forEach((el) => {
-      el.style.width = `${miniW}px`;
-      el.style.maxWidth = "100%";
-    });
-
-    void panel.offsetHeight;
-    // scrollHeight is in layout px (before visual counter-scale) — correct for fit.
-    let contentH = Math.ceil(panel.scrollHeight || 0);
-    let cramped = contentH > maxH + 1;
-    let panelH = contentH;
-
-    if (cramped) {
-      panel.style.height = `${maxH}px`;
-      panel.dataset.listFit = "scroll";
-      if (body) {
-        body.style.flex = "1 1 auto";
-        body.style.minHeight = "0";
-        body.style.overflowY = "auto";
-      }
-      panelH = maxH;
-    } else {
-      panel.style.height = `${contentH}px`;
-      panel.dataset.listFit = "fit";
-      if (body) {
-        body.style.flex = "0 0 auto";
-        body.style.overflowY = "hidden";
-      }
-      panelH = contentH;
+    // Shrink minis until the full current page fits — never enable scrolling.
+    let contentH = 0;
+    for (let i = 0; i < 28; i += 1) {
+      applyMini(miniW);
+      panel.style.height = "auto";
+      void panel.offsetHeight;
+      contentH = Math.ceil(panel.scrollHeight || 0);
+      if (contentH <= maxH + 1) break;
+      if (miniW <= 48) break;
+      miniW = Math.max(48, miniW - 4);
     }
 
-    return { cols, rows, panelW, panelH, miniW, cramped, vw, vh, contentH, scale };
+    panel.dataset.listFit = "fit";
+    panel.style.height = `${Math.min(contentH, maxH)}px`;
+    if (body) {
+      body.style.overflow = "hidden";
+      body.style.flex = "0 0 auto";
+    }
+
+    return { cols, rows, panelW, panelH: Math.min(contentH, maxH), miniW, cramped: false, vw, vh, contentH };
   }
 
   function scheduleListLayout() {
@@ -415,26 +388,29 @@
     );
   }
 
-  /**
-   * Chrome MUST be a direct child of <body>, never under #stage-scaler.
-   * A CSS transform on an ancestor makes position:fixed + vw sizes resolve
-   * against the scaled stage — tablet LIST/Add then ignore the intended sizes.
-   */
-  function ensureChromeOnBody(chrome) {
-    if (!chrome || !document.body) return;
-    if (chrome.parentElement === document.body) return;
-    document.body.appendChild(chrome);
+  /** Keep operator chrome on #stage-scaler so it zooms with the main stage. */
+  function ensureChromeOnStage(chrome) {
+    const host =
+      document.getElementById("stage-scaler") ||
+      document.getElementById("stage") ||
+      document.body;
+    if (!chrome || !host) return;
+    if (chrome.parentElement === host) return;
+    host.appendChild(chrome);
   }
 
   function mountChrome() {
-    // Outside #stage-scaler so LIST/Add/toolbar use real viewport CSS pixels
-    // (stage fit-scale must not shrink or inflate touch UI on tablets).
-    const host = document.body;
+    // Inside #stage-scaler: plate, timer, brand, MIN/SOLD/LIST, LIST, form
+    // share one transform — pinch-zoom and fit-scale move them together.
+    const host =
+      document.getElementById("stage-scaler") ||
+      document.getElementById("stage") ||
+      document.body;
     if (!host) return;
 
     const existing = document.querySelector(".v4-op-chrome");
     if (existing) {
-      ensureChromeOnBody(existing);
+      ensureChromeOnStage(existing);
       return;
     }
 
@@ -549,10 +525,10 @@
     chrome.appendChild(queuePanel);
     chrome.appendChild(dialog);
     host.appendChild(chrome);
-    ensureChromeOnBody(chrome);
+    ensureChromeOnStage(chrome);
 
     const reposition = () => {
-      ensureChromeOnBody(chrome);
+      ensureChromeOnStage(chrome);
       placeChromeAroundPlate(actions, left, right);
       syncEditorKeyboardLayout();
       if (!document.getElementById("v4-queue-panel")?.hidden) scheduleListLayout();
@@ -941,6 +917,7 @@
       dlg.style.width = "";
       dlg.style.bottom = "";
       dlg.style.right = "";
+      dlg.style.inset = "";
       const card = dlg.querySelector(".v4-dialog-card");
       if (card) {
         card.style.maxHeight = "";
@@ -948,6 +925,12 @@
         card.style.maxWidth = "";
         card.style.transform = "";
         card.style.transformOrigin = "";
+        card.style.overflow = "";
+      }
+      const body = dlg.querySelector(".v4-dialog-body");
+      if (body) {
+        body.style.overflow = "";
+        body.style.flex = "";
       }
     }
     saveInFlight = false;
