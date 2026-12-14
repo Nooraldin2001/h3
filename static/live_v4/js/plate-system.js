@@ -126,7 +126,8 @@
   }
 
   /**
-   * Build number glyphs — one shared Oswald face for every digit 0–9.
+   * Build number glyphs — one shared face for every digit 0–9.
+   * Main plate CSS uses Bahnschrift Condensed; LIST minis keep Oswald.
    * No per-digit font swaps, CSS stems, or scale transforms.
    */
   function renderNumberGlyphs(el, text) {

@@ -87,9 +87,8 @@
   justify-content: center;
   pointer-events: none;
   /*
-    Unified plate face: Oswald (already loaded on V4 display) for every digit
-    0–9 and for codes. Semi-condensed industrial proportions suited to UAE
-    plates; no per-digit glyph substitutions.
+    Default plate face (codes + LIST mini-plates): Oswald webfont.
+    Main broadcast digits override below to Bahnschrift Condensed.
   */
   font-family: "Oswald", "Arial Black", "Helvetica Neue", Arial, sans-serif;
   font-weight: 700;
@@ -134,7 +133,7 @@
 }
 
 /*
-  Unified digit face (0–9): identical Oswald stack, weight, size, baseline.
+  Unified digit face (0–9): identical inherited stack, weight, size, baseline.
   No per-digit substitutions, ::before stems, or scale transforms.
 */
 .plate-num {
@@ -146,7 +145,7 @@
   font-family: inherit;
   font-size: 1em;
   font-weight: inherit;
-  font-stretch: normal;
+  font-stretch: inherit;
   font-style: normal;
   font-variant-numeric: tabular-nums lining-nums;
   line-height: 1;
@@ -155,6 +154,28 @@
   text-shadow: inherit;
   color: inherit;
   -webkit-text-fill-color: currentColor;
+}
+
+/*
+  Main broadcast plate numbers only — Bahnschrift Condensed.
+  Local Windows face when present; Oswald (loaded webfont) is the
+  condensed cross-device fallback. LIST minis keep Oswald via .plate-overlay.
+*/
+#plate .plate-number,
+#plate .plate-number .plate-num {
+  font-family:
+    "Bahnschrift Condensed",
+    Bahnschrift,
+    "Oswald",
+    "Arial Narrow",
+    "Helvetica Neue",
+    Arial,
+    sans-serif;
+  font-weight: 700;
+  font-stretch: condensed;
+  font-synthesis: none;
+  font-variant-numeric: tabular-nums lining-nums;
+  line-height: 1;
 }
 
 .plate-code {

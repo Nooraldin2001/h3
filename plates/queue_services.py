@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from django.core.cache import cache
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import Max, Q
 from django.utils import timezone
 
 from .models import LiveAuctionQueueEntry, LiveBroadcastSession
 
 VALID_PLATE_TYPES = {c[0] for c in LiveBroadcastSession.PLATE_TYPE_CHOICES}
 PHONE_TYPES = {"du", "etisalat"}
+ADD_DISPLAY_IDEMPOTENCY_TTL = 300
 
 
 def normalize_code(raw) -> str:
@@ -99,6 +101,32 @@ def apply_entry_to_session(session: LiveBroadcastSession, entry: LiveAuctionQueu
 	session.active_queue_entry = entry
 
 
+def find_duplicate_entry(
+	session: LiveBroadcastSession,
+	*,
+	plate_type: str,
+	code: str,
+	number: str,
+	phone_number: str = "",
+) -> LiveAuctionQueueEntry | None:
+	"""Return an existing queue row with the same plate identity, if any."""
+	qs = queue_queryset(session).filter(plate_type=plate_type)
+	if plate_type in PHONE_TYPES:
+		phone = normalize_phone(phone_number) or normalize_number(number)
+		if not phone:
+			return None
+		return (
+			qs.filter(Q(phone_number__iexact=phone) | Q(number=phone))
+			.order_by("sort_order", "id")
+			.first()
+		)
+	return (
+		qs.filter(code__iexact=normalize_code(code), number=normalize_number(number))
+		.order_by("sort_order", "id")
+		.first()
+	)
+
+
 @transaction.atomic
 def add_entry(session: LiveBroadcastSession, data: dict) -> tuple[LiveAuctionQueueEntry | None, str | None]:
 	plate_type = str(data.get("plate_type") or session.plate_type or "dubai")
@@ -108,6 +136,15 @@ def add_entry(session: LiveBroadcastSession, data: dict) -> tuple[LiveAuctionQue
 	err = validate_plate_fields(plate_type, code, number, phone)
 	if err:
 		return None, err
+	dup = find_duplicate_entry(
+		session,
+		plate_type=plate_type,
+		code=code,
+		number=number,
+		phone_number=phone,
+	)
+	if dup is not None:
+		return None, "هذه اللوحة موجودة بالفعل في القائمة"
 	agg = queue_queryset(session).aggregate(m=Max("sort_order"))
 	next_order = int(agg["m"] or 0) + 1
 	entry = LiveAuctionQueueEntry.objects.create(
@@ -117,8 +154,60 @@ def add_entry(session: LiveBroadcastSession, data: dict) -> tuple[LiveAuctionQue
 		number=number,
 		phone_number=phone,
 		sort_order=next_order,
+		is_sold=False,
+		sold_at=None,
 	)
 	return entry, None
+
+
+@transaction.atomic
+def add_and_display(
+	session: LiveBroadcastSession,
+	data: dict,
+	*,
+	client_request_id: str | None = None,
+) -> tuple[LiveAuctionQueueEntry | None, str | None, dict]:
+	"""
+	Create a new AVAILABLE queue entry and select it as the active plate.
+
+	Atomic: validation failure leaves the active plate and sale flags unchanged.
+	Optional client_request_id makes safe retries after a lost network response.
+	"""
+	meta: dict = {"idempotent": False, "code": None}
+	req_id = str(client_request_id or "").strip()[:64]
+	cache_key = None
+	if req_id:
+		cache_key = f"h2v4:add_display:{session.pk}:{req_id}"
+		cached = cache.get(cache_key)
+		if cached is not None:
+			try:
+				entry = queue_queryset(session).select_for_update().get(pk=int(cached))
+			except (LiveAuctionQueueEntry.DoesNotExist, TypeError, ValueError):
+				entry = None
+			if entry is not None:
+				if session.active_queue_entry_id != entry.id:
+					selected, serr = select_entry(session, entry.id)
+					if serr:
+						return None, serr, meta
+					entry = selected
+				meta["idempotent"] = True
+				meta["code"] = "IDEMPOTENT_REPLAY"
+				return entry, None, meta
+
+	entry, aerr = add_entry(session, data)
+	if aerr or not entry:
+		meta["code"] = "DUPLICATE" if aerr and "موجودة بالفعل" in (aerr or "") else "ADD_FAILED"
+		return None, aerr or "تعذر إضافة اللوحة", meta
+
+	selected, serr = select_entry(session, entry.id)
+	if serr or not selected:
+		# Abort the whole create+select so no orphaned incomplete activation remains.
+		transaction.set_rollback(True)
+		meta["code"] = "SELECT_FAILED"
+		return None, serr or "تعذر عرض اللوحة الجديدة", meta
+	if cache_key:
+		cache.set(cache_key, selected.id, ADD_DISPLAY_IDEMPOTENCY_TTL)
+	return selected, None, meta
 
 
 @transaction.atomic
@@ -250,8 +339,6 @@ def find_matching_entries(session: LiveBroadcastSession, *, for_update: bool = F
 		phone = payload["phone_number"]
 		number = payload["number"]
 		# Prefer exact phone match; also allow number-only rows used as phone digits
-		from django.db.models import Q
-
 		q = Q()
 		if phone:
 			q |= Q(phone_number__iexact=phone) | Q(number=phone)

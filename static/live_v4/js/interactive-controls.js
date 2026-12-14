@@ -18,6 +18,8 @@
   let lastQueueSig = "";
   let saveInFlight = false;
   let deleteInFlight = false;
+  /** Stable per open dialog — retries reuse the same id to avoid duplicate creates. */
+  let editorRequestId = "";
 
   function csrfToken() {
     const m = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
@@ -284,11 +286,11 @@
     dialog.hidden = true;
     dialog.setAttribute("role", "dialog");
     dialog.setAttribute("aria-modal", "true");
-    dialog.dataset.mode = "edit";
+    dialog.dataset.mode = "add";
     dialog.innerHTML = `
       <div class="v4-dialog-card">
         <div class="v4-dialog-head">
-          <h3 id="v4-edit-title">تعديل اللوحة</h3>
+          <h3 id="v4-edit-title">إضافة لوحة جديدة</h3>
           <button type="button" class="v4-dialog-x" id="v4-edit-x" aria-label="Close">×</button>
         </div>
         <div class="v4-dialog-body">
@@ -306,21 +308,20 @@
               <option value="etisalat">Etisalat</option>
             </select>
           </label>
-          <label>الرمز
+          <label>الكود
             <input id="v4-edit-code" type="text" maxlength="10" dir="ltr" autocomplete="off" />
           </label>
           <label>الرقم
             <input id="v4-edit-number" type="text" maxlength="10" dir="ltr" inputmode="numeric" autocomplete="off" />
           </label>
-          <label class="v4-edit-phone-wrap">الهاتف
+          <label class="v4-edit-phone-wrap" id="v4-edit-phone-label" hidden>الهاتف
             <input id="v4-edit-phone" type="text" maxlength="30" dir="ltr" inputmode="tel" autocomplete="off" />
           </label>
           <p class="v4-dialog-error" id="v4-edit-error" hidden></p>
         </div>
         <div class="v4-dialog-actions">
           <button type="button" id="v4-edit-cancel">إلغاء</button>
-          <button type="button" id="v4-edit-add" class="v4-edit-add">إضافة للقائمة</button>
-          <button type="button" class="primary" id="v4-edit-save">حفظ التعديلات</button>
+          <button type="button" class="primary v4-edit-add" id="v4-edit-add">إضافة وعرض</button>
         </div>
       </div>
     `;
@@ -384,7 +385,7 @@
     document.getElementById("v4-queue-add")?.addEventListener("click", (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
-      openEditor({ mode: "add" });
+      openAddPlateEditor();
     });
     document.getElementById("v4-queue-prev")?.addEventListener("click", () => {
       if (queuePage > 1) {
@@ -403,14 +404,18 @@
         return;
       }
       if (dialogOpen) return;
-      openEditor({ mode: "edit" });
+      openAddPlateEditor();
     });
     plate?.classList.add("v4-plate-editable");
 
     document.getElementById("v4-edit-cancel")?.addEventListener("click", closeEditor);
     document.getElementById("v4-edit-x")?.addEventListener("click", closeEditor);
-    document.getElementById("v4-edit-save")?.addEventListener("click", () => saveEditor("save"));
-    document.getElementById("v4-edit-add")?.addEventListener("click", () => saveEditor("add"));
+    document.getElementById("v4-edit-add")?.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      addAndDisplayPlate();
+    });
+    document.getElementById("v4-edit-type")?.addEventListener("change", syncPhoneFieldVisibility);
     dialog.addEventListener("click", (ev) => {
       if (ev.target === dialog) closeEditor();
     });
@@ -590,72 +595,50 @@
     }
   }
 
-  function setEditorActionVisibility(mode) {
-    const saveBtn = document.getElementById("v4-edit-save");
-    const addBtn = document.getElementById("v4-edit-add");
-    if (mode === "add") {
-      // LIST + : create only
-      if (saveBtn) saveBtn.hidden = true;
-      if (addBtn) {
-        addBtn.hidden = false;
-        addBtn.classList.add("primary");
-      }
-    } else {
-      // Main plate popup: Save Changes + Add to LIST
-      if (saveBtn) {
-        saveBtn.hidden = false;
-        saveBtn.classList.add("primary");
-      }
-      if (addBtn) {
-        addBtn.hidden = false;
-        addBtn.classList.remove("primary");
-      }
+  function newClientRequestId() {
+    try {
+      if (global.crypto?.randomUUID) return global.crypto.randomUUID();
+    } catch (e) {
+      /* fall through */
     }
+    return `add-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
   }
 
-  function openEditor(opts) {
-    const mode = opts && opts.mode === "add" ? "add" : "edit";
-    const st = global.H2V4State?.getState?.() || cfg.initialState || {};
+  function syncPhoneFieldVisibility() {
+    const type = document.getElementById("v4-edit-type")?.value;
+    const wrap = document.getElementById("v4-edit-phone-label");
+    if (!wrap) return;
+    const show = type === "du" || type === "etisalat";
+    wrap.hidden = !show;
+  }
+
+  function openAddPlateEditor() {
     const dlg = document.getElementById("v4-plate-edit");
     if (!dlg) return;
-    dlg.dataset.mode = mode;
+    dlg.dataset.mode = "add";
+    editorRequestId = newClientRequestId();
     const title = document.getElementById("v4-edit-title");
-    if (title) title.textContent = mode === "add" ? "إضافة لوحة" : "تعديل اللوحة";
-
-    if (mode === "add") {
-      document.getElementById("v4-edit-type").value = "dubai";
-      document.getElementById("v4-edit-code").value = "";
-      document.getElementById("v4-edit-number").value = "";
-      document.getElementById("v4-edit-phone").value = "";
-      dlg.dataset.entryId = "";
-    } else {
-      document.getElementById("v4-edit-type").value = st.plate_type || "dubai";
-      document.getElementById("v4-edit-code").value = st.code || "";
-      document.getElementById("v4-edit-number").value = st.number || "";
-      document.getElementById("v4-edit-phone").value = st.phone_number || "";
-      dlg.dataset.entryId = st.active_queue_entry_id || "";
-    }
-    setEditorActionVisibility(mode);
+    if (title) title.textContent = "إضافة لوحة جديدة";
+    document.getElementById("v4-edit-type").value = "dubai";
+    document.getElementById("v4-edit-code").value = "";
+    document.getElementById("v4-edit-number").value = "";
+    document.getElementById("v4-edit-phone").value = "";
+    syncPhoneFieldVisibility();
     const err = document.getElementById("v4-edit-error");
     if (err) {
       err.hidden = true;
       err.textContent = "";
+      err.classList.remove("is-success");
     }
     dlg.hidden = false;
     dialogOpen = true;
     window.setTimeout(() => {
-      const focusEl =
-        mode === "add"
-          ? document.getElementById("v4-edit-number")
-          : document.getElementById("v4-edit-code");
-      focusEl?.focus?.();
+      document.getElementById("v4-edit-code")?.focus?.();
     }, 40);
   }
 
   function setEditorBusy(busy) {
-    const saveBtn = document.getElementById("v4-edit-save");
     const addBtn = document.getElementById("v4-edit-add");
-    if (saveBtn) saveBtn.disabled = !!busy;
     if (addBtn) addBtn.disabled = !!busy;
   }
 
@@ -664,6 +647,7 @@
     if (dlg) dlg.hidden = true;
     dialogOpen = !document.getElementById("v4-queue-panel")?.hidden;
     saveInFlight = false;
+    editorRequestId = "";
     setEditorBusy(false);
   }
 
@@ -680,6 +664,7 @@
     if (!fields.number && fields.plate_type !== "du" && fields.plate_type !== "etisalat") {
       if (err) {
         err.hidden = false;
+        err.classList.remove("is-success");
         err.textContent = "رقم اللوحة مطلوب";
       }
       return false;
@@ -691,6 +676,7 @@
     ) {
       if (err) {
         err.hidden = false;
+        err.classList.remove("is-success");
         err.textContent = "رقم الهاتف مطلوب";
       }
       return false;
@@ -698,58 +684,42 @@
     return true;
   }
 
-  async function saveEditor(action) {
+  /**
+   * Atomic create + display via queue API add_and_display.
+   * Never edits/overwrites the previously active entry.
+   */
+  async function addAndDisplayPlate() {
     if (saveInFlight) return;
-    const dlg = document.getElementById("v4-plate-edit");
     const err = document.getElementById("v4-edit-error");
-    const mode = dlg?.dataset.mode || "edit";
-    const intent = action === "add" || mode === "add" ? "add" : "save";
     const fields = readEditorFields();
-    const entry_id = dlg?.dataset.entryId ? Number(dlg.dataset.entryId) : null;
-
     if (!validateEditorFields(fields, err)) return;
 
+    if (!editorRequestId) editorRequestId = newClientRequestId();
     saveInFlight = true;
     setEditorBusy(true);
     lockAction();
     try {
-      if (intent === "add") {
-        // Create only — never marks sold
-        await queueAction({
-          action: "add",
-          plate_type: fields.plate_type,
-          code: fields.code,
-          number: fields.number,
-          phone_number: fields.phone_number,
-        });
-        closeEditor();
-        if (!document.getElementById("v4-queue-panel")?.hidden) {
-          await renderQueuePage();
-        } else {
-          toggleQueue(true);
-        }
-      } else {
-        await patch({
-          edit_active_queue: {
-            entry_id: entry_id || undefined,
-            plate_type: fields.plate_type,
-            code: fields.code,
-            number: fields.number,
-            phone_number: fields.phone_number,
-          },
-          plate_type: fields.plate_type,
-          code: fields.code,
-          number: fields.number,
-          phone_number: fields.phone_number,
-        });
-        closeEditor();
+      const state = await queueAction({
+        action: "add_and_display",
+        plate_type: fields.plate_type,
+        code: fields.code,
+        number: fields.number,
+        phone_number: fields.phone_number,
+        client_request_id: editorRequestId,
+      });
+      // Bridge already applied authoritative state (clears SOLD imprint when new entry available)
+      syncSoldButton(state && state.plate_type != null ? state : global.H2V4State?.getState?.());
+      if (!document.getElementById("v4-queue-panel")?.hidden) {
+        await renderQueuePage();
       }
+      closeEditor();
     } catch (e) {
       if (err) {
         err.hidden = false;
-        err.textContent = parseErr(e);
+        err.classList.remove("is-success");
+        err.textContent = parseErr(e) || "فشلت الإضافة";
       }
-      // Keep dialog open on failure
+      // Keep dialog open; retain values; keep same client_request_id for safe retry
     } finally {
       saveInFlight = false;
       setEditorBusy(false);

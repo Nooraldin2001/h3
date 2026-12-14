@@ -495,14 +495,14 @@ html, body {
   cursor: pointer;
 }
 
-/* LIST popup — sized in stage CSS px so it scales with #stage-scaler */
+/* LIST popup — moderately larger for tablet readability; keeps margin around edges */
 .v4-queue-panel {
   position: absolute;
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  width: min(780px, calc(100% - 64px));
-  max-height: min(700px, calc(100% - 72px));
+  width: min(940px, calc(100% - 48px));
+  max-height: min(820px, calc(100% - 56px));
   z-index: 50;
   background: rgba(8, 12, 18, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.18);
@@ -516,6 +516,12 @@ html, body {
   direction: rtl;
   overflow: hidden;
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+}
+@media (max-width: 900px), (max-height: 700px) {
+  .v4-queue-panel {
+    width: min(940px, calc(100% - 36px));
+    max-height: min(820px, calc(100% - 40px));
+  }
 }
 .v4-queue-panel[hidden] { display: none !important; }
 .v4-queue-head {
@@ -566,8 +572,8 @@ html, body {
 }
 .v4-queue-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(clamp(150px, 11vw, 200px), 1fr));
-  gap: clamp(8px, 0.8vw, 14px);
+  grid-template-columns: repeat(auto-fill, minmax(clamp(168px, 12vw, 220px), 1fr));
+  gap: clamp(10px, 0.9vw, 16px);
   align-content: start;
 }
 .v4-queue-cell {
@@ -684,7 +690,11 @@ html, body {
 .v4-mini-plate .plate-art {
   border-radius: inherit;
 }
-.v4-mini-plate .plate-overlay {
+.v4-mini-plate .plate-overlay,
+.v4-mini-plate .plate-num {
+  /* LIST minis keep Oswald — do not inherit main-plate Bahnschrift */
+  font-family: "Oswald", "Arial Black", "Helvetica Neue", Arial, sans-serif;
+  font-stretch: normal;
   letter-spacing: 0.02em;
   direction: ltr;
   unicode-bidi: isolate;
@@ -835,6 +845,7 @@ html, body {
   display: none !important;
 }
 .v4-dialog-error { color: #ff9b9b; margin: 0; font-size: 0.85rem; }
+.v4-dialog-error.is-success { color: #9dffc0; }
 
 /* Stage is always 1920×1080 layout; elastic sizing comes from #stage-scaler transform */
 

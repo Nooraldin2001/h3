@@ -1194,13 +1194,14 @@ class LiveV4QueueAndInteractiveTests(TestCase):
     def test_sold_ambiguous_match_rejects_without_animation(self):
         from .models import LiveAuctionQueueEntry
 
-        for _ in range(2):
-            self.client.post(
-                reverse("live_queue_api"),
-                data=json.dumps(
-                    {"action": "add", "plate_type": "dubai", "code": "ZZ", "number": "9999"}
-                ),
-                content_type="application/json",
+        # Intentionally seed duplicate identities via ORM (API add now rejects duplicates).
+        for i in range(2):
+            LiveAuctionQueueEntry.objects.create(
+                session=self.session,
+                plate_type="dubai",
+                code="ZZ",
+                number="9999",
+                sort_order=i + 1,
             )
         self.session.active_queue_entry = None
         self.session.plate_type = "dubai"
@@ -1430,7 +1431,9 @@ class LiveV4QueueAndInteractiveTests(TestCase):
         self.assertIn("plate-code-q", js)
         self.assertIn('dataset.glyph = "O"', js)
         self.assertIn('dataset.glyph = "Q"', js)
-        # Digits 0–9 share one Oswald face — no per-digit classes/stems
+        # Main plate digits: Bahnschrift Condensed (Oswald fallback); no per-digit stems
+        self.assertIn("Bahnschrift Condensed", css)
+        self.assertIn("#plate .plate-number", css)
         self.assertIn('"Oswald"', css)
         self.assertIn(".plate-num", css)
         self.assertNotIn("plate-num-0", css)
@@ -1441,6 +1444,11 @@ class LiveV4QueueAndInteractiveTests(TestCase):
         self.assertNotIn("plate-num-1", beam)
         self.assertIn('span.className = "plate-num"', js)
         self.assertIn("buildMiniPlate", js)
+        bc = (root / "static" / "live_v4" / "css" / "broadcast.css").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn(".v4-mini-plate .plate-num", bc)
+        self.assertIn('"Oswald"', bc)
 
     def test_interactive_controls_list_label_and_plate_nav(self):
         from pathlib import Path
@@ -1459,8 +1467,13 @@ class LiveV4QueueAndInteractiveTests(TestCase):
         self.assertNotIn("v4-btn-add", js)
         self.assertNotIn("v4-act-add", js)
         self.assertIn("v4-edit-add", js)
-        self.assertIn("حفظ التعديلات", js)
-        self.assertIn("إضافة للقائمة", js)
+        self.assertIn("إضافة وعرض", js)
+        self.assertIn("إضافة لوحة جديدة", js)
+        self.assertIn("add_and_display", js)
+        self.assertIn("addAndDisplayPlate", js)
+        self.assertIn("openAddPlateEditor", js)
+        self.assertNotIn("حفظ التعديلات", js)
+        self.assertNotIn("v4-edit-save", js)
         sc = (root / "static" / "live_v4" / "js" / "state-controller.js").read_text(
             encoding="utf-8"
         )
@@ -1468,14 +1481,15 @@ class LiveV4QueueAndInteractiveTests(TestCase):
             encoding="utf-8"
         )
         self.assertIn("active_queue_entry_sold", sc)
-        self.assertIn("plateIsSold", bc)
+        self.assertIn("plateIsSold", js)
+        self.assertIn("syncImprintFromState", bc)
         self.assertIn("v4-q-del", js)
         self.assertIn("v4-q-available", js)
-        self.assertIn('mode: "add"', js)
         self.assertIn(".v4-plate-nav", css)
         self.assertIn(".v4-mini-plate", css)
-        self.assertIn("100dvh", css)
         self.assertIn("page_size=15", js)
+        self.assertIn("min(940px", css)
+        self.assertIn("min(820px", css)
 
     def test_select_navigate_add_edit_do_not_change_sale_flags(self):
         from .models import LiveAuctionQueueEntry
@@ -1746,7 +1760,155 @@ class LiveV4QueueAndInteractiveTests(TestCase):
         self.assertIn("unicode-bidi: isolate", css)
         self.assertNotIn("v4-btn-add", ic)
         self.assertIn("v4-edit-add", ic)
-        self.assertIn('mode: "add"', ic)
+        self.assertIn("add_and_display", ic)
+        self.assertIn("openAddPlateEditor", ic)
+
+    def test_add_and_display_from_sold_is_atomic_and_isolated(self):
+        """Create+select while active is SOLD — old sale untouched, new AVAILABLE+active."""
+        from .models import LiveAuctionQueueEntry
+
+        sold_id = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps(
+                {"action": "add", "plate_type": "dubai", "code": "AA", "number": "7778"}
+            ),
+            content_type="application/json",
+        ).json()["entry"]["id"]
+        self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps({"action": "select", "id": sold_id}),
+            content_type="application/json",
+        )
+        sold = self._patch({"trigger_sold": True, "sold_style": "fireworks"})
+        self.assertEqual(sold.status_code, 200)
+        sold_entry = LiveAuctionQueueEntry.objects.get(pk=sold_id)
+        self.assertTrue(sold_entry.is_sold)
+        sold_at = sold_entry.sold_at
+        self.assertIsNotNone(sold_at)
+        self.session.refresh_from_db()
+        prev_event = self.session.sold_event_id
+        self.assertGreaterEqual(prev_event, 1)
+
+        created = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps(
+                {
+                    "action": "add_and_display",
+                    "plate_type": "dubai",
+                    "code": "BB",
+                    "number": "1000",
+                    "client_request_id": "test-add-display-1",
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(created.status_code, 201)
+        body = created.json()
+        new_id = body["entry"]["id"]
+        self.assertEqual(body["active_queue_entry_id"], new_id)
+        self.assertEqual(body["number"], "1000")
+        self.assertEqual(body["code"], "BB")
+        self.assertFalse(body.get("active_queue_entry_sold"))
+        self.assertFalse(body["new_style"].get("sold_imprint_active"))
+
+        new_entry = LiveAuctionQueueEntry.objects.get(pk=new_id)
+        self.assertFalse(new_entry.is_sold)
+        self.assertIsNone(new_entry.sold_at)
+        sold_entry.refresh_from_db()
+        self.assertTrue(sold_entry.is_sold)
+        self.assertEqual(sold_entry.sold_at, sold_at)
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.active_queue_entry_id, new_id)
+        self.assertEqual(self.session.sold_event_id, prev_event)
+
+        # Idempotent replay of same client_request_id must not create another row
+        before = LiveAuctionQueueEntry.objects.filter(session=self.session).count()
+        replay = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps(
+                {
+                    "action": "add_and_display",
+                    "plate_type": "dubai",
+                    "code": "BB",
+                    "number": "1000",
+                    "client_request_id": "test-add-display-1",
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(replay.status_code, 200)
+        self.assertTrue(replay.json().get("idempotent"))
+        self.assertEqual(replay.json()["entry"]["id"], new_id)
+        self.assertEqual(
+            LiveAuctionQueueEntry.objects.filter(session=self.session).count(), before
+        )
+
+        # Duplicate plate (different request id) rejected — active unchanged
+        dup = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps(
+                {
+                    "action": "add_and_display",
+                    "plate_type": "dubai",
+                    "code": "BB",
+                    "number": "1000",
+                    "client_request_id": "test-add-display-2",
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(dup.status_code, 400)
+        self.assertIn("موجودة بالفعل", dup.json()["error"])
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.active_queue_entry_id, new_id)
+
+        # Failure must not change active plate
+        bad = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps(
+                {
+                    "action": "add_and_display",
+                    "plate_type": "dubai",
+                    "code": "ZZ",
+                    "number": "",
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(bad.status_code, 400)
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.active_queue_entry_id, new_id)
+        self.assertEqual(self.session.number, "1000")
+
+        # Reselect sold plate restores imprint without new sale event
+        reselect = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps({"action": "select", "id": sold_id}),
+            content_type="application/json",
+        )
+        self.assertEqual(reselect.status_code, 200)
+        self.assertTrue(reselect.json().get("active_queue_entry_sold"))
+        self.assertTrue(reselect.json()["new_style"].get("sold_imprint_active"))
+        self.session.refresh_from_db()
+        self.assertEqual(self.session.sold_event_id, prev_event)
+        sold_entry.refresh_from_db()
+        self.assertEqual(sold_entry.sold_at, sold_at)
+
+    def test_add_and_display_public_obs_forbidden(self):
+        self.client.logout()
+        denied = self.client.post(
+            reverse("live_queue_api"),
+            data=json.dumps(
+                {
+                    "action": "add_and_display",
+                    "plate_type": "dubai",
+                    "code": "X",
+                    "number": "1",
+                }
+            ),
+            content_type="application/json",
+        )
+        self.assertEqual(denied.status_code, 403)
 
     def test_state_persists_queue_across_get(self):
         self.client.post(

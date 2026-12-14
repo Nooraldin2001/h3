@@ -953,10 +953,33 @@ def live_queue_api(request):
 			if action == "add":
 				entry, aerr = queue_services.add_entry(session, data)
 				if aerr:
-					return JsonResponse({"error": aerr}, status=400)
+					code = (
+						"DUPLICATE"
+						if aerr and "موجودة بالفعل" in aerr
+						else "ADD_FAILED"
+					)
+					return JsonResponse({"error": aerr, "code": code}, status=400)
 				body = queue_services.serialize_queue(session)
 				body["entry"] = queue_services.serialize_entry(entry, session.active_queue_entry_id)
 				return JsonResponse(body, status=201)
+			if action in ("add_and_display", "add_and_select"):
+				# Atomic create + select — returns full live state for immediate broadcast sync
+				req_id = data.get("client_request_id") or data.get("idempotency_key")
+				entry, aerr, ameta = queue_services.add_and_display(
+					session, data, client_request_id=req_id
+				)
+				if aerr:
+					return JsonResponse(
+						{"error": aerr, "code": ameta.get("code") or "ADD_FAILED"},
+						status=400,
+					)
+				payload = _serialize_live_session(session, include_operator_token=False)
+				payload["entry"] = queue_services.serialize_entry(
+					entry, session.active_queue_entry_id
+				)
+				payload["idempotent"] = bool(ameta.get("idempotent"))
+				status = 200 if ameta.get("idempotent") else 201
+				return JsonResponse(payload, status=status)
 			if action == "reorder":
 				ids = data.get("ordered_ids") or data.get("ids") or []
 				rerr = queue_services.reorder_entries(session, ids)
